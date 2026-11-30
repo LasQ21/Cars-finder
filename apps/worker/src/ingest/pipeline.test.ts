@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Deal, IngestBatch, Listing, UserSettings } from '@cars/shared/contracts';
+import { createTestDb } from '../../test/d1';
+import { makeListing, OK_VERDICT } from '../../test/fixtures';
+import { ensureUser } from '../db/users';
+import { processBatch } from './pipeline';
+import type { Notifier, SendOutcome } from './notifier';
+
+let db: D1Database;
+let dispose: () => Promise<void>;
+beforeEach(async () => ({ db, dispose } = await createTestDb()));
+afterEach(async () => dispose());
+
+const now = new Date('2026-11-30T12:00:00.000Z');
+
+function batch(listings: Listing[], hide = false): IngestBatch {
+  return {
+    collectorId: 'home-1',
+    sentAt: now.toISOString(),
+    source: 'autoria',
+    listings: listings.map((listing) => ({
+      listing,
+      textVerdict: hide ? { hide: true, hideReasons: ['us_import'], flags: [], matched: ['copart'] } : OK_VERDICT,
+    })),
+    stats: { pagesFetched: 1, httpErrors: 0, parsedCards: listings.length },
+  };
+}
+
+function recorder(outcome: SendOutcome = 'ok') {
+  const sent: { user: UserSettings; deal: Deal }[] = [];
+  const notifier: Notifier = {
+    async sendDeal(user, deal) {
+      sent.push({ user, deal });
+      return outcome;
+    },
+    async sendAlert() {},
+  };
+  return { sent, notifier };
+}
+
+/** Six comparable Accents around $6000 to establish a market price. */
+async function seedMarket() {
+  const prices = [5800, 5900, 6000, 6000, 6100, 6200];
+  const market = prices.map((p) => makeListing({ priceUsd: p, fetchedAt: now.toISOString() }));
+  const { notifier } = recorder();
+  await (await processBatch(db, batch(market), notifier, now)).notifications;
+}
+
+describe('processBatch', () => {
+  it('notifies a cheap listing once, with profit before repair', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const cheap = makeListing({ priceUsd: 4800, fetchedAt: now.toISOString() });
+
+    const out = await processBatch(db, batch([cheap]), notifier, now);
+    await out.notifications;
+    expect(out.newIds).toEqual([cheap.id]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.deal.price).toMatchObject({
+      marketPriceUsd: 6000,
+      method: 'own_median',
+      profitBeforeRepairUsd: 6000 - 4800 - 150,
+    });
+
+    // Same listing again: no duplicate notification.
+    const again = await processBatch(db, batch([cheap]), notifier, now);
+    await again.notifications;
+    expect(sent).toHaveLength(1);
+  });
+
+  it('does not notify listings below the threshold or hidden by text filters', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const fair = makeListing({ priceUsd: 5500, fetchedAt: now.toISOString() });
+    const usImport = makeListing({ priceUsd: 3000, fetchedAt: now.toISOString() });
+    await (await processBatch(db, batch([fair]), notifier, now)).notifications;
+    await (await processBatch(db, batch([usImport], true), notifier, now)).notifications;
+    expect(sent).toHaveLength(0);
+
+    const row = await db.prepare('SELECT hidden FROM listings WHERE id = ?').bind(usImport.id).first();
+    expect(row).toEqual({ hidden: 1 });
+  });
+
+  it('records a heartbeat for an empty batch and deactivates users who blocked the bot', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { notifier } = recorder('blocked');
+    await (await processBatch(db, batch([makeListing({ priceUsd: 4000, fetchedAt: now.toISOString() })]), notifier, now)).notifications;
+    const user = await db.prepare('SELECT active FROM users WHERE id = 42').first();
+    expect(user).toEqual({ active: 0 });
+
+    await processBatch(db, batch([]), notifier, now);
+    const hb = await db.prepare('SELECT last_seen_at FROM collector_heartbeat').first();
+    expect(hb).toEqual({ last_seen_at: now.toISOString() });
+  });
+});

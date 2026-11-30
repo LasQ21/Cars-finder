@@ -1,4 +1,12 @@
-import { estimatePrice, comparablesQuery, wideComparablesQuery, sellerVerdict, mergeVerdicts } from '@cars/core';
+import {
+  comparablesQuery,
+  estimatePrice,
+  isLowData,
+  mergeVerdicts,
+  needsWideSample,
+  sellerVerdict,
+  wideComparablesQuery,
+} from '@cars/core';
 import type { ComparableRow } from '@cars/core';
 import type { Deal, FilterVerdict, IngestBatch, Listing, PriceEstimate } from '@cars/shared/contracts';
 import { blockedSellers, refreshSellerCounts, saveEvaluation, upsertListings } from '../db/listings';
@@ -21,16 +29,12 @@ async function queryRows(db: D1Database, q: { sql: string; params: unknown[] }):
 
 async function priceFor(db: D1Database, l: Listing, baseCostsUsd: number): Promise<PriceEstimate> {
   const close = await queryRows(db, comparablesQuery(l));
-  let estimate = estimatePrice(l, close, null, { baseCostsUsd });
-  if (estimate.method === 'none') {
-    const wide = await queryRows(db, wideComparablesQuery(l));
-    estimate = estimatePrice(l, close, wide, { baseCostsUsd });
-  }
-  return estimate;
+  const wide = needsWideSample(l, close) ? await queryRows(db, wideComparablesQuery(l)) : null;
+  return estimatePrice(l, close, wide, { baseCostsUsd });
 }
 
 function withLowDataFlag(v: FilterVerdict, p: PriceEstimate): FilterVerdict {
-  if (p.method !== 'wide_median' || v.flags.includes('low_data')) return v;
+  if (!isLowData(p) || v.flags.includes('low_data')) return v;
   return { ...v, flags: [...v.flags, 'low_data'] };
 }
 
