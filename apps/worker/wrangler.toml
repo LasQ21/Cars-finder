@@ -1,0 +1,21 @@
+name = "cars-finder"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+# Collector heartbeat watchdog.
+crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cars-finder"
+# Fill in after `wrangler d1 create cars-finder` (see docs/DEPLOY.md).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+MINIAPP_URL = "https://cars-finder-miniapp.pages.dev"
+
+# Secrets (wrangler secret put): BOT_TOKEN, WEBHOOK_SECRET, INGEST_TOKEN,
+# ALLOWED_USER_IDS (comma-separated), DEV_USER_ID

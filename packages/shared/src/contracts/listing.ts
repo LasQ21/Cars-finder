@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+export const SourceSchema = z.enum(['autoria', 'olx']);
+export type Source = z.infer<typeof SourceSchema>;
+
+/** A marketplace listing normalized to one shape regardless of source. */
+export const ListingSchema = z.object({
+  /** `${source}:${externalId}` */
+  id: z.string().min(3),
+  source: SourceSchema,
+  externalId: z.string().min(1),
+  url: z.string().url(),
+  title: z.string(),
+  /** Normalized, lower-case latin, e.g. "hyundai" / "accent". */
+  make: z.string(),
+  model: z.string(),
+  generation: z.string().nullable(),
+  year: z.number().int().min(1950).max(2100),
+  /** Thousands of km, as AUTO.RIA shows it ("180 тис. км" -> 180). */
+  mileageKkm: z.number().int().nonnegative().nullable(),
+  /** Whole US dollars. */
+  priceUsd: z.number().int().positive(),
+  fuel: z.string().nullable(),
+  engineL: z.number().positive().nullable(),
+  gearbox: z.string().nullable(),
+  city: z.string().nullable(),
+  regionId: z.number().int().nullable(),
+  description: z.string(),
+  photos: z.array(z.string().url()),
+  /** Raw site badges: "Торг", "Перевірений VIN", ... */
+  badges: z.array(z.string()),
+  /** sha256 of a stable seller id or phone; never the raw value. */
+  sellerKey: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+  isDealer: z.boolean().nullable(),
+  /** Country the car was imported from, if the site exposes it. */
+  importedFrom: z.string().nullable(),
+  hasAccident: z.boolean().nullable(),
+  vin: z.string().nullable(),
+  plate: z.string().nullable(),
+  publishedAt: z.string().datetime({ offset: true }).nullable(),
+  fetchedAt: z.string().datetime({ offset: true }),
+});
+export type Listing = z.infer<typeof ListingSchema>;
