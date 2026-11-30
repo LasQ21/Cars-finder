@@ -1,6 +1,8 @@
 /** Compiles keyword DSL patterns (see `keywords/index.ts`) into regex sources. */
 
 const LETTERS = "[\\p{L}']*";
+/** `#` in the DSL: a number, optionally with a trailing plus ("100+"). */
+const NUMBER = '\\p{N}+\\+?';
 /** Left/right word boundary that works for Cyrillic (JS `\b` is ASCII-only). */
 export const WB_LEFT = "(?<![\\p{L}\\p{N}'])";
 export const WB_RIGHT = "(?![\\p{L}\\p{N}'])";
@@ -13,6 +15,7 @@ export function dslToSource(pattern: string): string {
   let out = '';
   for (const ch of p) {
     if (ch === '*') out += LETTERS;
+    else if (ch === '#') out += NUMBER;
     else if (ch === ' ') out += '\\s+';
     else if (ch === '(' || ch === ')' || ch === '|' || ch === '?') out += ch;
     else if (META.test(ch)) out += `\\${ch}`;

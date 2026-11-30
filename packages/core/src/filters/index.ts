@@ -4,12 +4,24 @@ import {
   BARGAIN_KEYWORDS,
   POSSIBLE_REPAIR_KEYWORDS,
   RESELLER_KEYWORDS,
+  RESELLER_STOCK_EXCEPT_IN_SENTENCE,
+  RESELLER_STOCK_KEYWORDS,
   SEVERE_KEYWORDS,
+  US_AMERICA_EXCEPT_BEFORE,
+  US_AMERICA_KEYWORDS,
   US_IMPORT_BADGE_KEYWORDS,
   US_IMPORT_KEYWORDS,
+  US_TOTAL_EXCEPT,
+  US_TOTAL_KEYWORDS,
 } from '../keywords';
 import { WB_LEFT, WB_RIGHT, compileWordList, literalToSource } from './dsl';
-import { type MatchContext, isSuppressed } from './negation';
+import {
+  type Exceptions,
+  type MatchContext,
+  compileExceptions,
+  isExcepted,
+  isSuppressed,
+} from './negation';
 import { normalizeText } from './normalize';
 
 export { normalizeText } from './normalize';
@@ -27,16 +39,19 @@ interface Rule {
   outcome: Outcome;
   re: RegExp;
   ctx: MatchContext;
+  except?: Exceptions;
 }
 
 const hideRule = (
   reason: HideReason,
   words: readonly string[],
   ctx: MatchContext = 'default',
+  except?: Exceptions,
 ): Rule => ({
   outcome: { kind: 'hide', reason },
   re: compileWordList(words),
   ctx,
+  ...(except ? { except } : {}),
 });
 const flagRule = (reason: FlagReason, words: readonly string[]): Rule => ({
   outcome: { kind: 'flag', reason },
@@ -47,7 +62,25 @@ const flagRule = (reason: FlagReason, words: readonly string[]): Rule => ({
 /** Rules applied to title + description. */
 const TEXT_RULES: readonly Rule[] = [
   hideRule('us_import', US_IMPORT_KEYWORDS),
+  hideRule(
+    'us_import',
+    US_AMERICA_KEYWORDS,
+    'default',
+    compileExceptions({ before: US_AMERICA_EXCEPT_BEFORE }),
+  ),
+  hideRule(
+    'us_import',
+    US_TOTAL_KEYWORDS,
+    'default',
+    compileExceptions({ segment: US_TOTAL_EXCEPT }),
+  ),
   hideRule('reseller_words', RESELLER_KEYWORDS, 'reseller'),
+  hideRule(
+    'reseller_words',
+    RESELLER_STOCK_KEYWORDS,
+    'reseller',
+    compileExceptions({ sentence: RESELLER_STOCK_EXCEPT_IN_SENTENCE }),
+  ),
   hideRule('severe_problem', SEVERE_KEYWORDS, 'severe'),
   flagRule('possible_repair', POSSIBLE_REPAIR_KEYWORDS),
   flagRule('bargain_hint', BARGAIN_KEYWORDS),
@@ -86,6 +119,7 @@ function findMatches(text: string, rule: Rule): string[] {
     const start = m.index ?? 0;
     const end = start + m[0].length;
     if (isSuppressed(text, start, end, rule.ctx)) continue;
+    if (rule.except && isExcepted(text, start, end, rule.except)) continue;
     found.push(m[0].replace(/\s+/g, ' ').slice(0, MAX_MATCH_LABEL));
     if (found.length >= MAX_MATCHES_PER_RULE) break;
   }

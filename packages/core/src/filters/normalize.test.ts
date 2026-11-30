@@ -36,6 +36,15 @@ describe('keyword lists', () => {
   });
 });
 
+describe('dsl', () => {
+  it('`#` matches a number, optionally with a trailing plus', () => {
+    const re = compileWordList(['в наличии # авто']);
+    expect('в наличии 20 авто'.match(re)).toHaveLength(1);
+    expect('в наличии 20+ авто'.match(re)).toHaveLength(1);
+    expect('в наличии # авто'.match(re)).toBeNull();
+  });
+});
+
 describe('literalToSource', () => {
   it('escapes metacharacters and keeps trailing wildcard', () => {
     expect(new RegExp(literalToSource('a.b')).test('axb')).toBe(false);
