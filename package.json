@@ -8,7 +8,8 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "setup:cloudflare": "node scripts/setup-cloudflare.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

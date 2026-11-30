@@ -9,7 +9,24 @@
    Збережи **токен** (нікому не надсилай, у чат з Claude теж).
 2. Дізнайся свій Telegram ID і ID тата: напишіть [@userinfobot](https://t.me/userinfobot).
 
-## 2. Cloudflare Worker + D1
+## 2. Cloudflare одною командою (рекомендовано)
+
+```bash
+pnpm install
+pnpm setup:cloudflare -- --users 7219071671,1216741627 --dev 1216741627
+```
+
+Скрипт (`scripts/setup-cloudflare.mjs`, можна запускати повторно):
+вхід у Cloudflare через браузер → створює D1 і вписує її id → схема БД →
+деплой Worker → секрети (`WEBHOOK_SECRET`, `INGEST_TOKEN` генеруються один раз і
+лежать у `.cars-finder.local.json`, він у .gitignore) → пише
+`apps/collector/.env` → якщо `BOT_TOKEN` вже є — підключає webhook.
+
+`BOT_TOKEN` скрипт не чіпає: додай його в панелі Cloudflare
+(Workers & Pages → cars-finder → Settings → Variables and Secrets → Add →
+тип **Secret**, ім'я `BOT_TOKEN`) і запусти скрипт ще раз.
+
+## 2а. Cloudflare вручну
 
 ```bash
 pnpm install

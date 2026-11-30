@@ -10,3 +10,4 @@ coverage/
 *.log
 .DS_Store
 .claude/worktrees/
+.cars-finder.local.json
