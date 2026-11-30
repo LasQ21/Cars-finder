@@ -21,6 +21,7 @@ function fakeSource(pages: number[][]): CollectorSource<FakeDetails> {
   return {
     id: 'autoria',
     searchUrl: (p) => `search:${p}`,
+    isListingUrl: () => true,
     parseSearchPage: (html) => {
       const ids: number[] = JSON.parse(html);
       return { listings: ids.map((id) => makeListing(id)), cardCount: ids.length, skipped: [] };

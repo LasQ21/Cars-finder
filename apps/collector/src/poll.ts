@@ -134,6 +134,9 @@ export async function runCycle<D extends SourceDetails>(
     p.attempts++;
     let details: D;
     try {
+      if (!deps.source.isListingUrl(p.listing.url)) {
+        throw new Error(`refusing to fetch non-listing URL ${p.listing.url}`);
+      }
       details = deps.source.parseListingPage(await deps.get(p.listing.url));
     } catch (e) {
       if (e instanceof BlockedError) {

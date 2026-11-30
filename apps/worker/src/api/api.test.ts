@@ -31,8 +31,8 @@ function env(): Env {
     BOT_TOKEN,
     WEBHOOK_SECRET: 'w',
     INGEST_TOKEN: 'i',
-    ALLOWED_USER_IDS: '7219071671,1216741627',
-    DEV_USER_ID: '1216741627',
+    ALLOWED_USER_IDS: '111111111,222222222',
+    DEV_USER_ID: '222222222',
   };
 }
 
@@ -62,49 +62,49 @@ describe('Mini App API', () => {
   });
 
   it('serves settings and updates them', async () => {
-    const r = await call('/api/settings', { user: 7219071671 });
+    const r = await call('/api/settings', { user: 111111111 });
     expect(await r.json()).toMatchObject({ lang: 'ru', baseCostsUsd: 150, minProfitUsd: 800 });
-    const u = await call('/api/settings', { user: 7219071671, method: 'PUT', body: JSON.stringify({ baseCostsUsd: 200, quietHours: null }) });
+    const u = await call('/api/settings', { user: 111111111, method: 'PUT', body: JSON.stringify({ baseCostsUsd: 200, quietHours: null }) });
     expect(await u.json()).toMatchObject({ baseCostsUsd: 200, quietHours: null });
   });
 
   it('lists deals with per-user profit and manages favorites', async () => {
-    await call('/api/settings', { user: 7219071671 }); // registers the user
+    await call('/api/settings', { user: 111111111 }); // registers the user
     const l = makeListing({ priceUsd: 4800 });
     await upsertListings(db, [{ listing: l, verdict: OK_VERDICT }], now);
     await saveEvaluation(db, l.id, OK_VERDICT, { marketPriceUsd: 6000, sampleSize: 8, method: 'own_median', profitBeforeRepairUsd: 1200 });
-    await insertDeal(db, l.id, 7219071671, 1050, [], now);
+    await insertDeal(db, l.id, 111111111, 1050, [], now);
 
-    const deals = await (await call('/api/deals?sort=profit', { user: 7219071671 })).json() as { items: { price: { profitBeforeRepairUsd: number }; favorite: boolean }[]; nextCursor: null };
+    const deals = await (await call('/api/deals?sort=profit', { user: 111111111 })).json() as { items: { price: { profitBeforeRepairUsd: number }; favorite: boolean }[]; nextCursor: null };
     expect(deals.items).toHaveLength(1);
     expect(deals.items[0]).toMatchObject({ price: { profitBeforeRepairUsd: 1050, marketPriceUsd: 6000 }, favorite: false });
 
-    const fav = await call(`/api/favorites/${encodeURIComponent(l.id)}`, { user: 7219071671, method: 'PUT', body: JSON.stringify({ status: 'bought', buyPriceUsd: 4600 }) });
+    const fav = await call(`/api/favorites/${encodeURIComponent(l.id)}`, { user: 111111111, method: 'PUT', body: JSON.stringify({ status: 'bought', buyPriceUsd: 4600 }) });
     expect(await fav.json()).toMatchObject({ status: 'bought', buyPriceUsd: 4600, deal: { favorite: true } });
-    const one = await (await call(`/api/listings/${encodeURIComponent(l.id)}`, { user: 7219071671 })).json();
+    const one = await (await call(`/api/listings/${encodeURIComponent(l.id)}`, { user: 111111111 })).json();
     expect(one).toMatchObject({ favorite: true });
-    expect((await call('/api/favorites/autoria%3Anope', { user: 7219071671, method: 'PUT', body: '{}' })).status).toBe(404);
+    expect((await call('/api/favorites/autoria%3Anope', { user: 111111111, method: 'PUT', body: '{}' })).status).toBe(404);
 
-    expect((await call(`/api/favorites/${encodeURIComponent(l.id)}`, { user: 7219071671, method: 'DELETE' })).status).toBe(204);
-    expect(await (await call('/api/favorites', { user: 7219071671 })).json()).toEqual([]);
+    expect((await call(`/api/favorites/${encodeURIComponent(l.id)}`, { user: 111111111, method: 'DELETE' })).status).toBe(204);
+    expect(await (await call('/api/favorites', { user: 111111111 })).json()).toEqual([]);
   });
 
   it('CRUDs searches scoped to the owner', async () => {
     const input = { enabled: true, name: 'Accent', makes: [{ make: 'hyundai', models: ['accent'] }], yearFrom: 2006, minProfitUsd: 800 };
-    const created = await (await call('/api/searches', { user: 7219071671, method: 'POST', body: JSON.stringify(input) })).json() as { id: string };
-    expect(created).toMatchObject({ ...input, ownerUserId: 7219071671 });
+    const created = await (await call('/api/searches', { user: 111111111, method: 'POST', body: JSON.stringify(input) })).json() as { id: string };
+    expect(created).toMatchObject({ ...input, ownerUserId: 111111111 });
 
     // Another whitelisted user cannot edit it.
-    const foreign = await call(`/api/searches/${created.id}`, { user: 1216741627, method: 'PUT', body: JSON.stringify(input) });
+    const foreign = await call(`/api/searches/${created.id}`, { user: 222222222, method: 'PUT', body: JSON.stringify(input) });
     expect(foreign.status).toBe(404);
 
-    await call(`/api/searches/${created.id}`, { user: 7219071671, method: 'PUT', body: JSON.stringify({ ...input, enabled: false }) });
-    expect(await (await call('/api/searches', { user: 7219071671 })).json()).toMatchObject([{ enabled: false }]);
-    expect(await (await call('/api/searches', { user: 1216741627 })).json()).toEqual([]);
-    await call(`/api/searches/${created.id}`, { user: 7219071671, method: 'DELETE' });
-    expect(await (await call('/api/searches', { user: 7219071671 })).json()).toEqual([]);
+    await call(`/api/searches/${created.id}`, { user: 111111111, method: 'PUT', body: JSON.stringify({ ...input, enabled: false }) });
+    expect(await (await call('/api/searches', { user: 111111111 })).json()).toMatchObject([{ enabled: false }]);
+    expect(await (await call('/api/searches', { user: 222222222 })).json()).toEqual([]);
+    await call(`/api/searches/${created.id}`, { user: 111111111, method: 'DELETE' });
+    expect(await (await call('/api/searches', { user: 111111111 })).json()).toEqual([]);
 
-    expect((await call('/api/searches', { user: 7219071671, method: 'POST', body: '{"name":1}' })).status).toBe(400);
+    expect((await call('/api/searches', { user: 111111111, method: 'POST', body: '{"name":1}' })).status).toBe(400);
   });
 
   it('answers CORS preflight for the Mini App origin only', async () => {
@@ -115,10 +115,10 @@ describe('Mini App API', () => {
   });
 
   it('returns market stats', async () => {
-    await call('/api/settings', { user: 7219071671 });
+    await call('/api/settings', { user: 111111111 });
     const ls = [5000, 6000, 7000].map((p) => makeListing({ priceUsd: p }));
     await upsertListings(db, ls.map((listing) => ({ listing, verdict: OK_VERDICT })), new Date());
-    const m = await (await call('/api/market?make=hyundai&model=accent&year=2008', { user: 7219071671 })).json();
+    const m = await (await call('/api/market?make=hyundai&model=accent&year=2008', { user: 111111111 })).json();
     expect(m).toMatchObject({ medianUsd: 6000, sampleSize: 3, activeListings: 3 });
   });
 });

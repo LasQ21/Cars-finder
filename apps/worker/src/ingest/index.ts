@@ -5,6 +5,7 @@ import { allHeartbeats, markAlerted, newListingsSince } from '../db/heartbeat';
 import { bearerMatches } from './auth';
 import { createNotifier } from './telegram-notifier';
 import { processBatch } from './pipeline';
+import { isQuietHour } from '../bot/quiet';
 import type { Notifier } from './notifier';
 
 /** POST /ingest from the home collector. */
@@ -15,7 +16,9 @@ export async function handleIngest(c: Context<{ Bindings: Env }>): Promise<Respo
   const declared = Number(c.req.header('Content-Length') ?? '0');
   if (declared > INGEST_MAX_BYTES) return c.json({ error: 'too large' }, 413);
   const body = await c.req.text();
-  if (body.length > INGEST_MAX_BYTES) return c.json({ error: 'too large' }, 413);
+  if (new TextEncoder().encode(body).byteLength > INGEST_MAX_BYTES) {
+    return c.json({ error: 'too large' }, 413);
+  }
 
   let json: unknown;
   try {
@@ -46,12 +49,12 @@ export async function runWatchdog(env: Env, now: Date, notifier: Notifier = crea
     if (minutesSince(hb.last_alert_at) < ALERT_REPEAT_MIN) continue;
     const silent = minutesSince(hb.last_seen_at);
     let problem: string | null = null;
-    const stats = JSON.parse(hb.last_stats_json || '{}') as { parseErrors?: number };
     if (silent > SILENCE_ALERT_MIN) {
       problem = `⚠️ Сборщик ${hb.collector_id} молчит ${Math.round(silent)} мин.`;
-    } else if ((stats.parseErrors ?? 0) > 0) {
+    } else if (minutesSince(hb.last_parse_error_at) < ALERT_REPEAT_MIN) {
       problem = '⚠️ Сборщик не может разобрать страницу AUTO.RIA — сайт изменил вёрстку, нужен фикс парсера.';
-    } else {
+    } else if (!isQuietHour(now, { from: 23, to: 7 })) {
+      // Few listings appear at night, so the "nothing new" check is daytime only.
       const since = new Date(now.getTime() - NO_NEW_LISTINGS_ALERT_H * 3_600_000).toISOString();
       if ((await newListingsSince(env.DB, since)) === 0) {
         problem = `⚠️ За ${NO_NEW_LISTINGS_ALERT_H} ч ни одного нового объявления — возможно, сайт изменил вёрстку.`;

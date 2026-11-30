@@ -23,7 +23,8 @@ export function createApi(now: () => Date = () => new Date()) {
     '*',
     cors({
       origin: (origin, c) => {
-        const allowed = [c.env.MINIAPP_URL, 'http://localhost:5173'];
+        const local = c.env.MINIAPP_URL.startsWith('http://localhost');
+        const allowed = local ? [c.env.MINIAPP_URL, 'http://localhost:5173'] : [c.env.MINIAPP_URL];
         return allowed.includes(origin) ? origin : null;
       },
       allowHeaders: ['Authorization', 'Content-Type'],

@@ -1,20 +1,32 @@
 import {
-  comparablesQuery,
   estimatePrice,
   isLowData,
   mergeVerdicts,
-  needsWideSample,
   sellerVerdict,
   wideComparablesQuery,
 } from '@cars/core';
 import type { ComparableRow } from '@cars/core';
 import type { Deal, FilterVerdict, IngestBatch, Listing, PriceEstimate } from '@cars/shared/contracts';
-import { blockedSellers, refreshSellerCounts, saveEvaluation, upsertListings } from '../db/listings';
+import {
+  blockedSellers,
+  existingPrices,
+  insertListingStmt,
+  sellerCountStmt,
+  sellerCounts,
+  touchListingStmt,
+} from '../db/listings';
 import { activeUsers, setUserFlag } from '../db/users';
-import { insertDeal } from '../db/deals';
+import { insertDealStmt } from '../db/deals';
 import { recordHeartbeat } from '../db/heartbeat';
 import { shouldNotify } from './match';
 import type { Notifier } from './notifier';
+
+/**
+ * Max new listings priced per request. Each costs one D1 query; together with the
+ * fixed reads this keeps a request well under the Workers Free subrequest limit.
+ * Extra new listings are stored but not priced or notified (collector batches are ≤ 10).
+ */
+export const MAX_EVALUATED_PER_BATCH = 15;
 
 export interface IngestOutcome {
   accepted: number;
@@ -23,14 +35,14 @@ export interface IngestOutcome {
   notifications: Promise<void>;
 }
 
-async function queryRows(db: D1Database, q: { sql: string; params: unknown[] }): Promise<ComparableRow[]> {
-  return (await db.prepare(q.sql).bind(...q.params).all<ComparableRow>()).results;
-}
-
-async function priceFor(db: D1Database, l: Listing, baseCostsUsd: number): Promise<PriceEstimate> {
-  const close = await queryRows(db, comparablesQuery(l));
-  const wide = needsWideSample(l, close) ? await queryRows(db, wideComparablesQuery(l)) : null;
-  return estimatePrice(l, close, wide, { baseCostsUsd });
+/**
+ * One query for the wide sample (year ±2); `estimatePrice` narrows it to the close
+ * sample itself (year ±1, mileage, gearbox), so it doubles as the close set.
+ */
+async function priceFor(db: D1Database, l: Listing): Promise<PriceEstimate> {
+  const q = wideComparablesQuery(l);
+  const rows = (await db.prepare(q.sql).bind(...q.params).all<ComparableRow>()).results;
+  return estimatePrice(l, rows, rows, { baseCostsUsd: 0 });
 }
 
 function withLowDataFlag(v: FilterVerdict, p: PriceEstimate): FilterVerdict {
@@ -38,7 +50,14 @@ function withLowDataFlag(v: FilterVerdict, p: PriceEstimate): FilterVerdict {
   return { ...v, flags: [...v.flags, 'low_data'] };
 }
 
-/** Store a collector batch, evaluate new listings and queue notifications. */
+/**
+ * Store a collector batch, evaluate new listings and queue notifications.
+ *
+ * All reads happen first; every write (new + refreshed listings, seller counts,
+ * deals) goes into ONE `db.batch`, which D1 runs as a transaction. If anything
+ * fails, nothing is written and the collector's retry sees the listings as new
+ * again — no listing is ever stored without its evaluation.
+ */
 export async function processBatch(
   db: D1Database,
   batch: IngestBatch,
@@ -46,57 +65,78 @@ export async function processBatch(
   now: Date,
 ): Promise<IngestOutcome> {
   await recordHeartbeat(db, batch.collectorId, batch.stats, now);
-  const items = batch.listings.map((x) => ({ listing: x.listing, verdict: x.textVerdict }));
-  const { newIds } = await upsertListings(db, items, now);
-  // T11 adds price-drop notifications using the priceChanged map.
-
-  const fresh = items.filter((i) => newIds.has(i.listing.id));
-  if (fresh.length === 0) {
-    return { accepted: items.length, newIds: [], notifications: Promise.resolve() };
+  const items = batch.listings;
+  if (items.length === 0) {
+    return { accepted: 0, newIds: [], notifications: Promise.resolve() };
   }
 
-  const sellerKeys = fresh.flatMap((i) => (i.listing.sellerKey ? [i.listing.sellerKey] : []));
-  const counts = await refreshSellerCounts(db, sellerKeys, now);
-  const blocked = await blockedSellers(db, sellerKeys);
-  const users = await activeUsers(db);
+  const existing = await existingPrices(db, items.map((i) => i.listing.id));
+  const seenInBatch = new Set<string>();
+  const fresh = items.filter((i) => {
+    if (existing.has(i.listing.id) || seenInBatch.has(i.listing.id)) return false;
+    seenInBatch.add(i.listing.id);
+    return true;
+  });
 
-  const toSend: { userIdx: number; deal: Deal }[] = [];
-  for (const { listing, verdict: textV } of fresh) {
-    const sellerV = sellerVerdict(listing, {
-      sellerListings60d: listing.sellerKey ? (counts.get(listing.sellerKey) ?? 0) : 0,
-      blockedSellers: blocked,
-    });
-    let verdict = mergeVerdicts(textV, sellerV);
-    if (verdict.hide) {
-      await saveEvaluation(db, listing.id, verdict, null);
+  const stmts: D1PreparedStatement[] = [];
+  for (const { listing } of items) {
+    const prev = existing.get(listing.id);
+    if (prev !== undefined) stmts.push(touchListingStmt(db, listing, prev, now));
+  }
+
+  // Seller context: stored listings in the window + this batch's new ones.
+  const sellerKeys = fresh.flatMap((i) => (i.listing.sellerKey ? [i.listing.sellerKey] : []));
+  const counts = sellerKeys.length ? await sellerCounts(db, sellerKeys, now) : new Map<string, number>();
+  for (const k of sellerKeys) counts.set(k, (counts.get(k) ?? 0) + 1);
+  const blocked = sellerKeys.length ? await blockedSellers(db, sellerKeys) : new Set<string>();
+  for (const k of new Set(sellerKeys)) stmts.push(sellerCountStmt(db, k, counts.get(k)!, now));
+
+  const users = fresh.length ? await activeUsers(db) : [];
+  const dealStmtIdx: { stmt: number; userIdx: number; deal: Deal }[] = [];
+  let evaluated = 0;
+
+  for (const { listing, textVerdict } of fresh) {
+    let verdict = mergeVerdicts(
+      textVerdict,
+      sellerVerdict(listing, {
+        sellerListings60d: listing.sellerKey ? (counts.get(listing.sellerKey) ?? 0) : 0,
+        blockedSellers: blocked,
+      }),
+    );
+    if (verdict.hide || evaluated >= MAX_EVALUATED_PER_BATCH) {
+      if (!verdict.hide) console.warn(`[ingest] evaluation cap reached, ${listing.id} stored unpriced`);
+      stmts.push(insertListingStmt(db, listing, verdict, null, now));
       continue;
     }
-    // Stored estimate uses zero costs (= market − price); profit is recomputed
-    // per user below because base costs are a per-user setting.
-    const baseline = await priceFor(db, listing, 0);
+    evaluated++;
+    // Stored estimate uses zero costs (= market − price); per-user costs below.
+    const baseline = await priceFor(db, listing);
     verdict = withLowDataFlag(verdict, baseline);
-    await saveEvaluation(db, listing.id, verdict, baseline);
+    stmts.push(insertListingStmt(db, listing, verdict, baseline, now));
 
     for (const [userIdx, u] of users.entries()) {
       const market = baseline.marketPriceUsd;
       const price: PriceEstimate = {
         ...baseline,
-        profitBeforeRepairUsd:
-          market === null ? null : market - listing.priceUsd - u.settings.baseCostsUsd,
+        profitBeforeRepairUsd: market === null ? null : market - listing.priceUsd - u.settings.baseCostsUsd,
       };
       if (!shouldNotify(listing, price, u.settings, u.searches)) continue;
-      const inserted = await insertDeal(db, listing.id, u.settings.userId, price.profitBeforeRepairUsd, verdict.flags, now);
-      if (inserted) toSend.push({ userIdx, deal: { listing, verdict, price } });
+      dealStmtIdx.push({ stmt: stmts.length, userIdx, deal: { listing, verdict, price } });
+      stmts.push(insertDealStmt(db, listing.id, u.settings.userId, price.profitBeforeRepairUsd, verdict.flags, now));
     }
   }
+
+  const results = stmts.length ? await db.batch(stmts) : [];
+  const toSend = dealStmtIdx.filter((d) => (results[d.stmt]?.meta.changes ?? 0) > 0);
 
   const notifications = (async () => {
     for (const { userIdx, deal } of toSend) {
       const user = users[userIdx]!.settings;
       const outcome = await notifier.sendDeal(user, deal, now);
       if (outcome === 'blocked') await setUserFlag(db, user.userId, 'active', false);
+      if (outcome === 'error') console.error(`[notify] not delivered: ${deal.listing.id} → ${user.userId}`);
     }
   })();
 
-  return { accepted: items.length, newIds: [...newIds], notifications };
+  return { accepted: items.length, newIds: fresh.map((i) => i.listing.id), notifications };
 }

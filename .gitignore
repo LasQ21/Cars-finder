@@ -11,3 +11,4 @@ coverage/
 .DS_Store
 .claude/worktrees/
 .cars-finder.local.json
+apps/worker/.secrets.tmp.json

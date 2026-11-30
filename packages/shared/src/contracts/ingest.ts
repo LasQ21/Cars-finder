@@ -17,7 +17,7 @@ export const IngestBatchSchema = z.object({
    */
   listings: z
     .array(z.object({ listing: ListingSchema, textVerdict: FilterVerdictSchema }))
-    .max(200),
+    .max(50),
   stats: z.object({
     pagesFetched: z.number().int().nonnegative(),
     httpErrors: z.number().int().nonnegative(),

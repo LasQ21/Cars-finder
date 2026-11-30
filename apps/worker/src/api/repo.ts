@@ -49,8 +49,12 @@ function encodeCursor(offset: number): string {
 }
 function decodeCursor(cursor: string | undefined): number {
   if (!cursor) return 0;
-  const n = Number(atob(cursor));
-  return Number.isInteger(n) && n >= 0 ? n : 0;
+  try {
+    const n = Number(atob(cursor));
+    return Number.isInteger(n) && n >= 0 ? n : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** Data access for the Mini App API, always scoped to one user. */
@@ -95,7 +99,10 @@ export class ApiRepo {
     const { baseCostsUsd } = await this.settings();
     const rows = await this.db
       .prepare(`${DEAL_SELECT} JOIN deals d ON d.listing_id = l.id
-                WHERE d.user_id = ? ORDER BY ${order} LIMIT ? OFFSET ?`)
+                WHERE d.user_id = ? AND l.hidden = 0
+                  AND NOT EXISTS (SELECT 1 FROM feedback fb WHERE fb.listing_id = l.id
+                                  AND fb.user_id = d.user_id AND fb.kind = 'not_interested')
+                ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(this.userId, this.userId, limit + 1, offset)
       .all<DealRow>();
     const items = rows.results.slice(0, limit).map((r) => toDealDto(r, baseCostsUsd));
@@ -132,7 +139,9 @@ export class ApiRepo {
       return Math.round(a.length % 2 ? a[m]! : (a[m - 1]! + a[m]!) / 2);
     };
     const recent = new Date(now.getTime() - 45 * DAY_MS).toISOString();
-    const active = new Date(now.getTime() - 2 * DAY_MS).toISOString();
+    // The collector re-sends only price changes, so last_seen_at is not a liveness
+    // signal; "active" = first seen within the last 14 days.
+    const active = new Date(now.getTime() - 14 * DAY_MS).toISOString();
     const recentPrices = rows.results.filter((r) => r.s >= recent).map((r) => r.p);
     const byWeek = new Map<string, number[]>();
     for (const r of rows.results) {
@@ -144,7 +153,7 @@ export class ApiRepo {
     return {
       medianUsd: median(recentPrices),
       sampleSize: recentPrices.length,
-      activeListings: rows.results.filter((r) => r.s >= active).length,
+      activeListings: rows.results.filter((r) => r.f >= active).length,
       history: [...byWeek.entries()]
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([week, ps]) => ({ week, medianUsd: median(ps)! })),

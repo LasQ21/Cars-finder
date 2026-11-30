@@ -14,8 +14,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,9 +36,12 @@ const args = Object.fromEntries(
 );
 
 const isWin = process.platform === 'win32';
+// With `shell: true` (needed for pnpm.cmd on Windows) Node joins args with spaces,
+// so quote anything that contains whitespace.
+const q = (a) => (isWin && /\s/.test(a) ? `"${a}"` : a);
 function wrangler(argv, opts = {}) {
-  return execFileSync(isWin ? 'pnpm.cmd' : 'pnpm', ['exec', 'wrangler', ...argv], {
-    cwd: WORKER,
+  return execFileSync(isWin ? 'pnpm.cmd' : 'pnpm', ['exec', 'wrangler', ...argv.map(q)], {
+    cwd: opts.cwd ?? WORKER,
     encoding: 'utf8',
     env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
     stdio: opts.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
@@ -59,12 +61,21 @@ if (!/^\d+(,\d+)*$/.test(users) || !/^\d+$/.test(dev)) {
 }
 
 step('Checking Cloudflare login');
-try {
-  console.log(wrangler(['whoami']).split('\n').filter((l) => /logged in|account/i.test(l)).join('\n'));
-} catch {
+// `wrangler whoami` exits 0 even when logged out; `--json` exits non-zero in that case.
+const loggedIn = () => {
+  try {
+    wrangler(['whoami', '--json']);
+    return true;
+  } catch {
+    return false;
+  }
+};
+if (!loggedIn()) {
   console.log('Not logged in — opening browser for `wrangler login`…');
   wrangler(['login'], { inherit: true });
+  if (!loggedIn()) throw new Error('Cloudflare login failed');
 }
+console.log('Logged in.');
 
 step(`D1 database "${DB_NAME}"`);
 const findDb = () => JSON.parse(wrangler(['d1', 'list', '--json'])).find((d) => d.name === DB_NAME);
@@ -104,13 +115,13 @@ saveLocal({
   webhookSecret: secrets.WEBHOOK_SECRET,
   ingestToken: secrets.INGEST_TOKEN,
 });
-const tmp = mkdtempSync(join(tmpdir(), 'cars-finder-'));
-const file = join(tmp, 'secrets.json');
+// Relative path inside apps/worker avoids spaces in %TEMP% on Windows.
+const SECRETS_FILE = '.secrets.tmp.json';
 try {
-  writeFileSync(file, JSON.stringify(secrets), { mode: 0o600 });
-  wrangler(['secret', 'bulk', file], { inherit: true });
+  writeFileSync(join(WORKER, SECRETS_FILE), JSON.stringify(secrets), { mode: 0o600 });
+  wrangler(['secret', 'bulk', SECRETS_FILE], { inherit: true });
 } finally {
-  rmSync(tmp, { recursive: true, force: true });
+  rmSync(join(WORKER, SECRETS_FILE), { force: true });
 }
 
 step('Mini App → Cloudflare Pages');
@@ -127,7 +138,8 @@ const findPages = () =>
 if (!findPages()) {
   wrangler(['pages', 'project', 'create', PAGES_PROJECT, '--production-branch', 'main'], { inherit: true });
 }
-wrangler(['pages', 'deploy', join(MINIAPP, 'dist'), '--project-name', PAGES_PROJECT, '--branch', 'main', '--commit-dirty=true'], { inherit: true });
+// Relative path (from apps/worker, where wrangler is installed) avoids quoting issues.
+wrangler(['pages', 'deploy', '../miniapp/dist', '--project-name', PAGES_PROJECT, '--branch', 'main', '--commit-dirty=true'], { inherit: true });
 const pagesDomain =
   JSON.stringify(findPages() ?? {}).match(/[a-z0-9-]+\.pages\.dev/)?.[0] ?? `${PAGES_PROJECT}.pages.dev`;
 const miniappUrl = `https://${pagesDomain}`;

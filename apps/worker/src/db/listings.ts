@@ -16,8 +16,68 @@ export interface UpsertResult {
 }
 
 const CHUNK = 50; // SQLite bound-parameter headroom
+const qs = (n: number) => Array.from({ length: n }, () => '?').join(',');
 
-/** Insert new listings and refresh price/last_seen of known ones. */
+/** id → stored price for the given ids that already exist. */
+export async function existingPrices(db: D1Database, ids: readonly string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    const rows = await db
+      .prepare(`SELECT id, price_usd FROM listings WHERE id IN (${qs(part.length)})`)
+      .bind(...part)
+      .all<{ id: string; price_usd: number }>();
+    for (const r of rows.results) out.set(r.id, r.price_usd);
+  }
+  return out;
+}
+
+export function insertListingStmt(
+  db: D1Database,
+  l: Listing,
+  verdict: FilterVerdict,
+  price: PriceEstimate | null,
+  now: Date,
+): D1PreparedStatement {
+  const ts = now.toISOString();
+  const data: StoredListingData = { listing: l, verdict, price };
+  return db
+    .prepare(
+      `INSERT INTO listings (id, source, external_id, make, model, year, mileage_kkm, price_usd,
+         gearbox, fuel, region_id, seller_key, is_dealer, hidden, hide_reasons, data_json,
+         first_seen_at, last_seen_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(id) DO NOTHING`,
+    )
+    .bind(
+      l.id, l.source, l.externalId, l.make, l.model, l.year, l.mileageKkm, l.priceUsd,
+      l.gearbox, l.fuel, l.regionId, l.sellerKey,
+      l.isDealer === null ? null : Number(l.isDealer),
+      Number(verdict.hide), JSON.stringify(verdict.hideReasons), JSON.stringify(data), ts, ts,
+    );
+}
+
+/** Refresh a known listing: new price (keeping the previous one) or just last_seen_at. */
+export function touchListingStmt(
+  db: D1Database,
+  l: Listing,
+  prevPrice: number,
+  now: Date,
+): D1PreparedStatement {
+  const ts = now.toISOString();
+  if (prevPrice === l.priceUsd) {
+    return db.prepare('UPDATE listings SET last_seen_at = ? WHERE id = ?').bind(ts, l.id);
+  }
+  return db
+    .prepare(
+      `UPDATE listings SET price_prev_usd = price_usd, price_usd = ?, last_seen_at = ?,
+         data_json = json_set(data_json, '$.listing.priceUsd', ?)
+       WHERE id = ?`,
+    )
+    .bind(l.priceUsd, ts, l.priceUsd, l.id);
+}
+
+/** Insert new listings and refresh price/last_seen of known ones (no evaluation). */
 export async function upsertListings(
   db: D1Database,
   items: readonly { listing: Listing; verdict: FilterVerdict }[],
@@ -25,57 +85,17 @@ export async function upsertListings(
 ): Promise<UpsertResult> {
   const result: UpsertResult = { newIds: new Set(), priceChanged: new Map() };
   if (items.length === 0) return result;
-
-  const existing = new Map<string, number>();
-  const ids = items.map((i) => i.listing.id);
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const part = ids.slice(i, i + CHUNK);
-    const rows = await db
-      .prepare(`SELECT id, price_usd FROM listings WHERE id IN (${part.map(() => '?').join(',')})`)
-      .bind(...part)
-      .all<{ id: string; price_usd: number }>();
-    for (const r of rows.results) existing.set(r.id, r.price_usd);
-  }
-
-  const ts = now.toISOString();
-  const stmts: D1PreparedStatement[] = [];
-  for (const { listing: l, verdict } of items) {
-    const prev = existing.get(l.id);
-    const data: StoredListingData = { listing: l, verdict, price: null };
+  const existing = await existingPrices(db, items.map((i) => i.listing.id));
+  const stmts = items.map(({ listing, verdict }) => {
+    const prev = existing.get(listing.id);
     if (prev === undefined) {
-      result.newIds.add(l.id);
-      stmts.push(
-        db
-          .prepare(
-            `INSERT INTO listings (id, source, external_id, make, model, year, mileage_kkm, price_usd,
-               gearbox, fuel, region_id, seller_key, is_dealer, hidden, hide_reasons, data_json,
-               first_seen_at, last_seen_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-             ON CONFLICT(id) DO NOTHING`,
-          )
-          .bind(
-            l.id, l.source, l.externalId, l.make, l.model, l.year, l.mileageKkm, l.priceUsd,
-            l.gearbox, l.fuel, l.regionId, l.sellerKey,
-            l.isDealer === null ? null : Number(l.isDealer),
-            Number(verdict.hide), JSON.stringify(verdict.hideReasons), JSON.stringify(data), ts, ts,
-          ),
-      );
-    } else if (prev !== l.priceUsd) {
-      result.priceChanged.set(l.id, prev);
-      stmts.push(
-        db
-          .prepare(
-            `UPDATE listings SET price_prev_usd = price_usd, price_usd = ?, last_seen_at = ?,
-               data_json = json_set(data_json, '$.listing.priceUsd', ?)
-             WHERE id = ?`,
-          )
-          .bind(l.priceUsd, ts, l.priceUsd, l.id),
-      );
-    } else {
-      stmts.push(db.prepare('UPDATE listings SET last_seen_at = ? WHERE id = ?').bind(ts, l.id));
+      result.newIds.add(listing.id);
+      return insertListingStmt(db, listing, verdict, null, now);
     }
-  }
-  if (stmts.length) await db.batch(stmts);
+    if (prev !== listing.priceUsd) result.priceChanged.set(listing.id, prev);
+    return touchListingStmt(db, listing, prev, now);
+  });
+  await db.batch(stmts);
   return result;
 }
 
@@ -105,40 +125,50 @@ export async function getListingData(db: D1Database, id: string): Promise<Stored
   return row ? (JSON.parse(row.data_json) as StoredListingData) : null;
 }
 
-/** Recount distinct listings per seller in the reseller window; returns the fresh counts. */
-export async function refreshSellerCounts(
+/** Stored listings per seller within the reseller window (read-only). */
+export async function sellerCounts(
   db: D1Database,
   sellerKeys: readonly string[],
   now: Date,
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   const keys = [...new Set(sellerKeys)];
-  if (keys.length === 0) return counts;
   const since = isoDaysAgo(now, RESELLER_WINDOW_DAYS);
-  const ts = now.toISOString();
   for (let i = 0; i < keys.length; i += CHUNK) {
     const part = keys.slice(i, i + CHUNK);
     const rows = await db
       .prepare(
         `SELECT seller_key, COUNT(*) AS n FROM listings
-         WHERE seller_key IN (${part.map(() => '?').join(',')}) AND last_seen_at >= ?
+         WHERE seller_key IN (${qs(part.length)}) AND last_seen_at >= ?
          GROUP BY seller_key`,
       )
       .bind(...part, since)
       .all<{ seller_key: string; n: number }>();
     for (const r of rows.results) counts.set(r.seller_key, r.n);
   }
-  await db.batch(
-    keys.map((k) =>
-      db
-        .prepare(
-          `INSERT INTO sellers (seller_key, listings_60d, updated_at) VALUES (?, ?, ?)
-           ON CONFLICT(seller_key) DO UPDATE SET listings_60d = excluded.listings_60d,
-             updated_at = excluded.updated_at`,
-        )
-        .bind(k, counts.get(k) ?? 0, ts),
-    ),
-  );
+  return counts;
+}
+
+export function sellerCountStmt(db: D1Database, key: string, n: number, now: Date): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO sellers (seller_key, listings_60d, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(seller_key) DO UPDATE SET listings_60d = excluded.listings_60d,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(key, n, now.toISOString());
+}
+
+/** Recount listings per seller and store the counts (used by tests and maintenance). */
+export async function refreshSellerCounts(
+  db: D1Database,
+  sellerKeys: readonly string[],
+  now: Date,
+): Promise<Map<string, number>> {
+  const keys = [...new Set(sellerKeys)];
+  if (keys.length === 0) return new Map();
+  const counts = await sellerCounts(db, keys, now);
+  await db.batch(keys.map((k) => sellerCountStmt(db, k, counts.get(k) ?? 0, now)));
   return counts;
 }
 
@@ -147,11 +177,8 @@ export async function blockedSellers(db: D1Database, keys: readonly string[]): P
   const uniq = [...new Set(keys)];
   for (let i = 0; i < uniq.length; i += CHUNK) {
     const part = uniq.slice(i, i + CHUNK);
-    if (!part.length) continue;
     const rows = await db
-      .prepare(
-        `SELECT seller_key FROM sellers WHERE blocked = 1 AND seller_key IN (${part.map(() => '?').join(',')})`,
-      )
+      .prepare(`SELECT seller_key FROM sellers WHERE blocked = 1 AND seller_key IN (${qs(part.length)})`)
       .bind(...part)
       .all<{ seller_key: string }>();
     for (const r of rows.results) out.add(r.seller_key);

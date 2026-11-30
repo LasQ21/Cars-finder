@@ -26,7 +26,8 @@ export const addStats = (a: CycleStats, b: CycleStats): CycleStats => ({
   parsedCards: a.parsedCards + b.parsedCards,
 });
 
-export const MAX_ITEMS_PER_BATCH = 50;
+/** Small batches keep each Worker request within the Free-plan D1/subrequest budget. */
+export const MAX_ITEMS_PER_BATCH = 10;
 /** Headroom under the Worker's 1 MB limit. */
 export const MAX_BATCH_BYTES = Math.floor(INGEST_MAX_BYTES * 0.9);
 

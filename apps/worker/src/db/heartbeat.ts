@@ -3,21 +3,25 @@ export interface HeartbeatRow {
   last_seen_at: string;
   last_stats_json: string;
   last_alert_at: string | null;
+  last_parse_error_at: string | null;
 }
 
 export async function recordHeartbeat(
   db: D1Database,
   collectorId: string,
-  stats: unknown,
+  stats: { parseErrors?: number | undefined } & Record<string, unknown>,
   now: Date,
 ): Promise<void> {
+  const parseErrorAt = (stats.parseErrors ?? 0) > 0 ? now.toISOString() : null;
   await db
     .prepare(
-      `INSERT INTO collector_heartbeat (collector_id, last_seen_at, last_stats_json) VALUES (?, ?, ?)
+      `INSERT INTO collector_heartbeat (collector_id, last_seen_at, last_stats_json, last_parse_error_at)
+       VALUES (?, ?, ?, ?)
        ON CONFLICT(collector_id) DO UPDATE SET last_seen_at = excluded.last_seen_at,
-         last_stats_json = excluded.last_stats_json`,
+         last_stats_json = excluded.last_stats_json,
+         last_parse_error_at = COALESCE(excluded.last_parse_error_at, last_parse_error_at)`,
     )
-    .bind(collectorId, now.toISOString(), JSON.stringify(stats))
+    .bind(collectorId, now.toISOString(), JSON.stringify(stats), parseErrorAt)
     .run();
 }
 

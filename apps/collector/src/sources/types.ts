@@ -20,6 +20,8 @@ export interface CollectorSource<D extends SourceDetails = SourceDetails> {
   readonly id: Source;
   /** Public search page URL, newest first, 0-based page. */
   searchUrl(page: number): string;
+  /** Guard: only public listing pages of this site may be fetched. */
+  isListingUrl(url: string): boolean;
   parseSearchPage(html: string, fetchedAt: Date): SourceSearchPage;
   parseListingPage(html: string): D;
   mergeDetails(listing: Listing, details: D): Listing;

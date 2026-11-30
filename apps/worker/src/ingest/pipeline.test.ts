@@ -96,3 +96,52 @@ describe('processBatch', () => {
     expect(hb).toEqual({ last_seen_at: now.toISOString() });
   });
 });
+
+describe('processBatch robustness', () => {
+  it('writes nothing when the final batch fails, so a retry re-evaluates the listing', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const cheap = makeListing({ priceUsd: 4800, fetchedAt: now.toISOString() });
+    let failOnce = true;
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'batch') {
+          return async (stmts: D1PreparedStatement[]) => {
+            if (failOnce) {
+              failOnce = false;
+              throw new Error('D1 hiccup');
+            }
+            return target.batch(stmts);
+          };
+        }
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const { sent, notifier } = recorder();
+    await expect(processBatch(flaky, batch([cheap]), notifier, now)).rejects.toThrow('D1 hiccup');
+    expect(await db.prepare('SELECT 1 FROM listings WHERE id = ?').bind(cheap.id).first()).toBeNull();
+
+    const retry = await processBatch(flaky, batch([cheap]), notifier, now);
+    await retry.notifications;
+    expect(retry.newIds).toEqual([cheap.id]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('hides a seller with 3+ cars and a blocked seller, keeping them out of deals', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const reseller = 'c'.repeat(64);
+    const cars = [1, 2, 3].map(() => makeListing({ priceUsd: 4000, sellerKey: reseller, fetchedAt: now.toISOString() }));
+    await (await processBatch(db, batch(cars), notifier, now)).notifications;
+    const hidden = await db.prepare('SELECT COUNT(*) AS n FROM listings WHERE seller_key = ? AND hidden = 1').bind(reseller).first();
+    expect(hidden?.n).toBe(3);
+    expect(sent).toHaveLength(0);
+
+    const blockedKey = 'd'.repeat(64);
+    await db.prepare("INSERT INTO sellers (seller_key, listings_60d, blocked, updated_at) VALUES (?, 0, 1, '')").bind(blockedKey).run();
+    await (await processBatch(db, batch([makeListing({ priceUsd: 4000, sellerKey: blockedKey, fetchedAt: now.toISOString() })]), notifier, now)).notifications;
+    expect(sent).toHaveLength(0);
+  });
+});

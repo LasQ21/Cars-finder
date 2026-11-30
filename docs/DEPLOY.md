@@ -13,7 +13,7 @@
 
 ```bash
 pnpm install
-pnpm setup:cloudflare -- --users 7219071671,1216741627 --dev 1216741627
+pnpm setup:cloudflare -- --users 111111111,222222222 --dev 222222222
 ```
 
 Скрипт (`scripts/setup-cloudflare.mjs`, можна запускати повторно):
@@ -86,6 +86,10 @@ pnpm wrangler pages deploy dist --project-name cars-finder-miniapp
 збирач мовчить > 20 хв, бот напише на `DEV_USER_ID`.
 
 ## Оновлення
+
+Скрипт вписує `database_id` і `MINIAPP_URL` у `apps/worker/wrangler.toml` —
+закоміть цю зміну один раз після першого запуску (це не секрети), тоді
+`git pull` не конфліктуватиме.
 
 ```bash
 git pull && pnpm install
