@@ -35,12 +35,12 @@ pnpm deploy                                 # виведе https://cars-finder.<
 
 Випадковий рядок: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
-Підключи webhook (підстав свої значення):
+Підключи webhook, команди й кнопку меню (токен бота не потрібен — Worker бере
+його із секретів; авторизація тим самим `INGEST_TOKEN`):
 
 ```bash
-curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
-  --data-urlencode "url=https://cars-finder.<subdomain>.workers.dev/tg" \
-  --data-urlencode "secret_token=<WEBHOOK_SECRET>"
+curl -X POST "https://cars-finder.<subdomain>.workers.dev/admin/setup" \
+  -H "Authorization: Bearer <INGEST_TOKEN>"
 ```
 
 Перевірка: `https://cars-finder.<subdomain>.workers.dev/api/health` → `{"ok":true}`;
