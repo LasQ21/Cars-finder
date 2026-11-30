@@ -115,7 +115,8 @@ export interface PriceEstimate {
   marketPriceUsd: number | null;
   sampleSize: number;
   method: 'own_median' | 'autoria_average' | 'none';
-  profitUsd: number | null;     // market − price − costs
+  /** market − price − baseCosts; repair is unknown at notification time */
+  profitBeforeRepairUsd: number | null;
 }
 
 export interface Deal {
@@ -127,16 +128,17 @@ export interface Deal {
 ```ts
 export interface UserSettings {
   userId: number; lang: 'ru' | 'uk';
-  costsUsd: number;             // за замовчуванням 250
+  baseCostsUsd: number;         // оформлення, мийка, торг; за замовчуванням 150
   minProfitUsd: number;         // 800
-  quietHours: { from: number; to: number } | null;
+  quietHours: { from: number; to: number } | null; // 23 → 7 за Europe/Kyiv;
+                                // у тихі години — disable_notification, не відкладати
 }
 ```
 
 `contracts/api.ts` — zod-схеми запитів/відповідей Mini App API (хвиля 3).
 
 ### Схема D1 (`migrations/0001_init.sql`)
-- `users(id PK, lang, costs_usd, min_profit_usd, quiet_from, quiet_to, created_at)`
+- `users(id PK, lang, base_costs_usd, min_profit_usd, quiet_from, quiet_to, created_at)`
 - `searches(id PK, user_id, name, params_json, enabled, cursor, updated_at)`
 - `listings(id PK, source, external_id, make, model, year, mileage_kkm, price_usd,
   fuel, gearbox, region_id, seller_phone_hash, is_dealer, imported_from,
@@ -144,7 +146,8 @@ export interface UserSettings {
   + індекс `(make, model, year)`
 - `sellers(phone_hash PK, listings_count, blocked, blocked_by, updated_at)`
 - `deals(listing_id, user_id, profit_usd, flags_json, notified_at, PK(listing_id,user_id))`
-- `favorites(listing_id, user_id, status, note, buy_price, sell_price, updated_at)`
+- `favorites(listing_id, user_id, status, note, repair_estimate_usd, buy_price,
+  repair_actual_usd, sell_price, updated_at)` — «чистими» = до_ремонту − ремонт
 - `feedback(listing_id, user_id, kind, created_at)` — not_interested / reseller
 - `queue(listing_id PK, source, external_id, enqueued_at, attempts)` — порції для cron
 
@@ -174,7 +177,12 @@ export interface UserSettings {
 
 **T1. AUTO.RIA адаптер** → `source-adapter`
 - Файли: `apps/worker/src/sources/autoria/**`.
-- Реалізувати `SourceAdapter` для AUTO.RIA API (developers.ria.com):
+- ⚠️ API безкоштовно = 100 запитів/міс, тому джерело — **публічна сторінка
+  пошуку** (`/uk/search/?...`, вбудований JSON `window.__PINIA__` →
+  `list.lists.items.items[].component.advertisementCard.data`). Див.
+  `docs/PLAN.md`, розділ 8. Не використовувати непублічні/внутрішні ендпоінти.
+  Розбір: вирізати лише потрібний фрагмент JSON, не парсити всі 1,4 МБ.
+- (Історично) `SourceAdapter` для AUTO.RIA API (developers.ria.com):
   пошук (сортування за датою, легкові, регіон Харківська обл., ціна в USD),
   деталі оголошення, середня ціна (`averagePrice(make, model, year)`).
   ID регіону/марок/моделей — з довідникових ендпоінтів API, не хардкодити
@@ -213,7 +221,8 @@ export interface UserSettings {
   (us_import, dealer, reseller_*) і сам listing.
 - `estimatePrice(listing, comparables, fallbackAvg, settings): PriceEstimate`:
   медіана з відкиданням викидів (IQR); якщо sampleSize < 5 → fallback на
-  середню AUTO.RIA з flag `low_data`; profit = market − price − costs.
+  медіану ширшої вибірки (рік ±2, без пробігу) з flag `low_data`;
+  profitBeforeRepair = market − price − baseCosts.
 - SQL-запит вибірки кандидатів для D1 (повертає рядок SQL + params; виконує
   оркестратор).
 - Тести: медіана, викиди, мало даних, null-пробіг, округлення.
@@ -240,7 +249,8 @@ export interface UserSettings {
 - Telegram SDK init, тема з `themeParams`, BackButton, MainButton, haptics.
 - Екрани з мок-даними (`src/mocks/`): Стрічка (картки, сортування за
   заробітком/свіжістю), Деталі, Пошуки (список + форма), Обране (статуси),
-  Налаштування (витрати, мін. заробіток, тихі години, мова).
+  Налаштування (базові витрати, мін. заробіток, тихі години, мова);
+  в Обраному — поля «ремонт (оцінка)», «купив за», «ремонт факт», «продав за».
 - API-клієнт за інтерфейсом із `contracts/api.ts` з mock-реалізацією,
   перемикання на реальну — однією змінною.
 - i18n ru (дефолт) / uk; мобільна верстка 360px+.
@@ -253,8 +263,8 @@ export interface UserSettings {
 - `pipeline/collect.ts`: для кожного увімкненого пошуку `listNew` → нові ID у
   `queue`. `pipeline/process.ts`: взяти ≤ N із черги (N підібрати під 50 fetch і
   10 мс CPU, стартово 15) → `fetchListing` → upsert → filter → price → якщо
-  `!hide && profit ≥ minProfit` → `deals` + `sendDeal` (з урахуванням тихих
-  годин; дедуп за `deals` PK).
+  `!hide && profitBeforeRepair ≥ minProfit` → `deals` + `sendDeal` (у тихі
+  години — `disable_notification: true`; дедуп за `deals` PK).
 - `scheduled()`: collect і process в одному тіку, захист від повторного запуску.
 - Секрети, `wrangler.toml`, інструкція деплою `docs/DEPLOY.md`
   (D1 create, migrations apply, secrets, setWebhook).
@@ -312,6 +322,8 @@ export interface UserSettings {
 → вирішує запити на зміну контрактів → наступна хвиля.
 
 ## 5. Відкриті питання (вирішує людина)
-- $800–1000 — чистими чи брудними (впливає на дефолт `costsUsd`).
-- Пороги перекупа: ≥ 3 авто з одного номера за 60 днів — ок?
-- Тихі години для сповіщень (наприклад, 23:00–07:00)?
+- **Де працює збирач: варіант А чи Б** (див. `docs/PLAN.md`, розділ 8). Від
+  цього залежать T1/T10: адаптер у Worker чи окремий `apps/collector` (Node).
+- ~~Чистими чи брудними~~ → рахуємо «до ремонту», ремонт вписує тато (вирішено).
+- ~~Поріг перекупа~~ → ≥ 3 авто з одного номера за 60 днів (вирішено).
+- ~~Тихі години~~ → 23:00–07:00 Europe/Kyiv, без звуку (вирішено).
