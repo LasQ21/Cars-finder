@@ -1,13 +1,11 @@
-/** Russian is the default UI language. Keys are shared with uk.ts. */
+import { appRu } from './app.ru';
+import { botRu } from './bot.ru';
+
+/** Russian is the default UI language. Each area keeps its keys in its own file. */
 export const ru = {
   'common.appName': 'Cars Finder',
-  'bot.start.welcome': 'Привет! Буду присылать свежие выгодные авто по Харькову и области.',
-  'bot.access.denied': 'Извините, это приватный бот.',
-  'deal.profitBeforeRepair': '💰 ≈ +${amount} до ремонта',
-  'deal.market': 'рынок ≈ ${amount} ({count} похожих)',
-  'deal.flag.possible_repair': '⚠️ возможен ремонт',
-  'deal.flag.low_data': '⚠️ мало данных',
-  'deal.flag.bargain_hint': '🤝 торг',
+  ...botRu,
+  ...appRu,
 } as const;
 
 export type I18nKey = keyof typeof ru;

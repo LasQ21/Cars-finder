@@ -47,7 +47,8 @@ apps/
 packages/
   shared/src/
     contracts/                  # типи + zod                           [оркестратор]
-    i18n/ru.ts, uk.ts           # рядки UI (ключі додавати можуть усі)
+    i18n/bot.{ru,uk}.ts         # рядки бота                         [bot-dev]
+    i18n/app.{ru,uk}.ts         # рядки Mini App                     [miniapp-dev]
   core/src/                     # чиста доменна логіка, Node + Worker  [domain-logic]
     filters/
     pricing/
