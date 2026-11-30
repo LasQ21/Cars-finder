@@ -1,0 +1,77 @@
+# Розгортання Cars Finder
+
+Потрібно: Node.js 20+, pnpm (`corepack enable`), акаунт Telegram, безкоштовний
+акаунт Cloudflare, пристрій удома для збирача.
+
+## 1. Telegram-бот
+
+1. Напиши [@BotFather](https://t.me/BotFather) → `/newbot` → назва й username.
+   Збережи **токен** (нікому не надсилай, у чат з Claude теж).
+2. Дізнайся свій Telegram ID і ID тата: напишіть [@userinfobot](https://t.me/userinfobot).
+
+## 2. Cloudflare Worker + D1
+
+```bash
+pnpm install
+cd apps/worker
+pnpm wrangler login                       # відкриє браузер
+pnpm wrangler d1 create cars-finder       # скопіюй database_id
+```
+
+Встав `database_id` у `apps/worker/wrangler.toml`, потім:
+
+```bash
+pnpm db:migrate:remote
+
+# Секрети (кожна команда попросить значення):
+pnpm wrangler secret put BOT_TOKEN          # токен від BotFather
+pnpm wrangler secret put WEBHOOK_SECRET     # будь-який довгий випадковий рядок
+pnpm wrangler secret put INGEST_TOKEN       # ще один довгий випадковий рядок (для збирача)
+pnpm wrangler secret put ALLOWED_USER_IDS   # 111111111,222222222
+pnpm wrangler secret put DEV_USER_ID        # твій ID — сюди йдуть тривоги
+
+pnpm deploy                                 # виведе https://cars-finder.<subdomain>.workers.dev
+```
+
+Випадковий рядок: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+
+Підключи webhook (підстав свої значення):
+
+```bash
+curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+  --data-urlencode "url=https://cars-finder.<subdomain>.workers.dev/tg" \
+  --data-urlencode "secret_token=<WEBHOOK_SECRET>"
+```
+
+Перевірка: `https://cars-finder.<subdomain>.workers.dev/api/health` → `{"ok":true}`;
+у боті `/start`.
+
+## 3. Mini App (Cloudflare Pages)
+
+```bash
+cd apps/miniapp
+VITE_API_URL=https://cars-finder.<subdomain>.workers.dev pnpm build
+pnpm wrangler pages deploy dist --project-name cars-finder-miniapp
+```
+
+Адресу Pages (`https://cars-finder-miniapp.pages.dev`) впиши в
+`MINIAPP_URL` у `wrangler.toml` і зроби `pnpm deploy` у `apps/worker`.
+У @BotFather: `/mybots` → бот → *Bot Settings* → *Menu Button* → та сама адреса.
+
+## 4. Збирач удома
+
+Інструкція для Windows / Linux / Android — `apps/collector/deploy/README.md`.
+Коротко: скопіювати `apps/collector/.env.example` → `.env`, вписати
+`INGEST_URL=https://cars-finder.<subdomain>.workers.dev/ingest` та той самий
+`INGEST_TOKEN`, запустити з автозапуском.
+
+Перевірка: у боті `/status` показує час останнього пульсу збирача. Якщо
+збирач мовчить > 20 хв, бот напише на `DEV_USER_ID`.
+
+## Оновлення
+
+```bash
+git pull && pnpm install
+cd apps/worker && pnpm db:migrate:remote && pnpm deploy
+# Mini App — знову build + pages deploy; збирач — перезапустити.
+```
