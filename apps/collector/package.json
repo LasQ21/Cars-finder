@@ -6,8 +6,12 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
+    "start:node": "node --import tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
+  },
+  "engines": {
+    "node": ">=20.12"
   },
   "dependencies": {
     "@cars/core": "workspace:*",
