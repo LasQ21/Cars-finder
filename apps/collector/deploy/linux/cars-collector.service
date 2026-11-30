@@ -1,0 +1,26 @@
+# systemd unit for the Cars Finder collector.
+# 1. Replace CHANGE_ME (user name) and the paths; check `which node`.
+# 2. sudo cp cars-collector.service /etc/systemd/system/
+#    sudo systemctl daemon-reload && sudo systemctl enable --now cars-collector
+# 3. Logs: journalctl -u cars-collector -f
+[Unit]
+Description=Cars Finder collector (AUTO.RIA -> Cloudflare Worker)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=CHANGE_ME
+WorkingDirectory=/home/CHANGE_ME/Cars-finder/apps/collector
+ExecStart=/usr/bin/node --import tsx src/main.ts
+# journald keeps the log; no separate file needed.
+Environment=LOG_STDOUT=1
+Environment=LOG_DIR=none
+Restart=always
+RestartSec=30
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
