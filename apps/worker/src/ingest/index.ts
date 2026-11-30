@@ -46,8 +46,11 @@ export async function runWatchdog(env: Env, now: Date, notifier: Notifier = crea
     if (minutesSince(hb.last_alert_at) < ALERT_REPEAT_MIN) continue;
     const silent = minutesSince(hb.last_seen_at);
     let problem: string | null = null;
+    const stats = JSON.parse(hb.last_stats_json || '{}') as { parseErrors?: number };
     if (silent > SILENCE_ALERT_MIN) {
       problem = `⚠️ Сборщик ${hb.collector_id} молчит ${Math.round(silent)} мин.`;
+    } else if ((stats.parseErrors ?? 0) > 0) {
+      problem = '⚠️ Сборщик не может разобрать страницу AUTO.RIA — сайт изменил вёрстку, нужен фикс парсера.';
     } else {
       const since = new Date(now.getTime() - NO_NEW_LISTINGS_ALERT_H * 3_600_000).toISOString();
       if ((await newListingsSince(env.DB, since)) === 0) {

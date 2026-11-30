@@ -49,5 +49,5 @@ export type Listing = z.infer<typeof ListingSchema>;
  */
 export const GEARBOXES = ['manual', 'automatic', 'robot', 'cvt'] as const;
 export type Gearbox = (typeof GEARBOXES)[number];
-export const FUELS = ['petrol', 'gas_petrol', 'diesel', 'hybrid', 'electric'] as const;
+export const FUELS = ['petrol', 'gas_petrol', 'gas', 'diesel', 'hybrid', 'electric'] as const;
 export type Fuel = (typeof FUELS)[number];

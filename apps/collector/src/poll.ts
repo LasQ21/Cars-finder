@@ -95,6 +95,7 @@ export async function runCycle<D extends SourceDetails>(
       if (r.skipped.length) log.warn('cards skipped', { page, skipped: r.skipped.slice(0, 5) });
     } catch (e) {
       parseFailed = true;
+      stats.parseErrors = (stats.parseErrors ?? 0) + 1;
       log.error('search page parse failed - site markup changed?', { page, error: (e as Error).message });
       break;
     }

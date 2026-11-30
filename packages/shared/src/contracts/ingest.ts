@@ -11,7 +11,10 @@ export const IngestBatchSchema = z.object({
   collectorId: z.string().min(1).max(64),
   sentAt: z.string().datetime({ offset: true }),
   source: SourceSchema,
-  /** First-page listings, both new and already seen (to refresh prices). */
+  /**
+   * New listings plus already-seen ones whose price changed. Fields the collector
+   * could not fetch are null; the Worker never overwrites stored values with null.
+   */
   listings: z
     .array(z.object({ listing: ListingSchema, textVerdict: FilterVerdictSchema }))
     .max(200),
@@ -19,6 +22,8 @@ export const IngestBatchSchema = z.object({
     pagesFetched: z.number().int().nonnegative(),
     httpErrors: z.number().int().nonnegative(),
     parsedCards: z.number().int().nonnegative(),
+    /** Search pages that failed to parse (site markup changed). */
+    parseErrors: z.number().int().nonnegative().optional(),
   }),
 });
 export type IngestBatch = z.infer<typeof IngestBatchSchema>;

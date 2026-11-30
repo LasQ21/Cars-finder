@@ -7,13 +7,10 @@ import { createHash } from 'node:crypto';
  */
 
 /**
- * Canonical gearbox / fuel values. Local copies of GEARBOXES / FUELS from
- * packages/shared/src/contracts/listing.ts on the main branch (search filters
- * and the Mini App match on these exact strings). Unrecognized site wording is
- * passed through lower-cased.
+ * Canonical gearbox / fuel values shared with search filters and the Mini App.
+ * Unrecognized site wording is passed through lower-cased.
  */
-export const GEARBOXES = ['manual', 'automatic', 'robot', 'cvt'] as const;
-export const FUELS = ['petrol', 'gas_petrol', 'diesel', 'hybrid', 'electric'] as const;
+export { FUELS, GEARBOXES } from '@cars/shared/contracts';
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -66,7 +63,7 @@ function normalizeFuel(t: string): string | null {
   if (/дизель/.test(t)) return 'diesel';
   if (hasGas && hasPetrol) return 'gas_petrol'; // "Газ/Бензин", "Газ пропан-бутан / Бензин", "Газ метан / Бензин"
   if (hasPetrol) return 'petrol';
-  // Gas only ("Газ", "Газ метан") has no shared value: raw lower-cased.
+  if (hasGas) return 'gas'; // "Газ", "Газ метан", "Газ пропан-бутан"
   return t;
 }
 
