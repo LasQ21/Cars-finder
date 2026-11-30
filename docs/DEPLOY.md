@@ -18,7 +18,7 @@ pnpm setup:cloudflare -- --users 7219071671,1216741627 --dev 1216741627
 
 Скрипт (`scripts/setup-cloudflare.mjs`, можна запускати повторно):
 вхід у Cloudflare через браузер → створює D1 і вписує її id → схема БД →
-деплой Worker → секрети (`WEBHOOK_SECRET`, `INGEST_TOKEN` генеруються один раз і
+деплой Worker → Mini App на Cloudflare Pages → секрети (`WEBHOOK_SECRET`, `INGEST_TOKEN` генеруються один раз і
 лежать у `.cars-finder.local.json`, він у .gitignore) → пише
 `apps/collector/.env` → якщо `BOT_TOKEN` вже є — підключає webhook.
 

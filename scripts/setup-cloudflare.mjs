@@ -4,7 +4,7 @@
 //   pnpm setup:cloudflare -- --users 111,222 --dev 111
 //
 // Steps: check wrangler login → create D1 (if missing) and patch wrangler.toml →
-// apply migrations → deploy Worker → set secrets (generated once, kept in
+// apply migrations → deploy Worker → Mini App to Pages → set secrets (generated once, kept in
 // .cars-finder.local.json, gitignored) → write apps/collector/.env →
 // if BOT_TOKEN is already set in Cloudflare, register webhook via /admin/setup.
 //
@@ -25,6 +25,8 @@ const TOML = join(WORKER, 'wrangler.toml');
 const LOCAL = join(ROOT, '.cars-finder.local.json');
 const COLLECTOR_ENV = join(ROOT, 'apps', 'collector', '.env');
 const COLLECTOR_ENV_EXAMPLE = join(ROOT, 'apps', 'collector', '.env.example');
+const MINIAPP = join(ROOT, 'apps', 'miniapp');
+const PAGES_PROJECT = 'cars-finder-miniapp';
 const DB_NAME = 'cars-finder';
 
 const args = Object.fromEntries(
@@ -110,6 +112,33 @@ try {
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
+
+step('Mini App → Cloudflare Pages');
+execFileSync(isWin ? 'pnpm.cmd' : 'pnpm', ['build'], {
+  cwd: MINIAPP,
+  stdio: 'inherit',
+  shell: isWin,
+  env: { ...process.env, VITE_API_URL: url, VITE_USE_MOCKS: 'false' },
+});
+const findPages = () =>
+  JSON.parse(wrangler(['pages', 'project', 'list', '--json'])).find((p) =>
+    JSON.stringify(p).includes(PAGES_PROJECT),
+  );
+if (!findPages()) {
+  wrangler(['pages', 'project', 'create', PAGES_PROJECT, '--production-branch', 'main'], { inherit: true });
+}
+wrangler(['pages', 'deploy', join(MINIAPP, 'dist'), '--project-name', PAGES_PROJECT, '--branch', 'main', '--commit-dirty=true'], { inherit: true });
+const pagesDomain =
+  JSON.stringify(findPages() ?? {}).match(/[a-z0-9-]+\.pages\.dev/)?.[0] ?? `${PAGES_PROJECT}.pages.dev`;
+const miniappUrl = `https://${pagesDomain}`;
+const toml2 = readFileSync(TOML, 'utf8');
+const toml3 = toml2.replace(/MINIAPP_URL = "[^"]*"/, `MINIAPP_URL = "${miniappUrl}"`);
+if (toml3 !== toml2) {
+  writeFileSync(TOML, toml3);
+  console.log(`MINIAPP_URL changed to ${miniappUrl}, redeploying Worker…`);
+  wrangler(['deploy']);
+}
+console.log(`Mini App: ${miniappUrl}`);
 
 step('Writing apps/collector/.env');
 let env = existsSync(COLLECTOR_ENV)
