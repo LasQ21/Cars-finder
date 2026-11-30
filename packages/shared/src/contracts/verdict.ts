@@ -8,6 +8,8 @@ export const HideReasonSchema = z.enum([
   'reseller_words',
   'severe_problem',
   'blocked_seller',
+  /** A user-defined stop word matched. */
+  'custom_stop_word',
 ]);
 export type HideReason = z.infer<typeof HideReasonSchema>;
 

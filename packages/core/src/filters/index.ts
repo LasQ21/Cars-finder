@@ -139,11 +139,8 @@ function compileCustom(words: readonly string[]): RegExp | null {
   return re;
 }
 
-/**
- * Hide reason used for user-defined stop words until the contract gets a
- * dedicated reason (see report: `custom_stop_word`).
- */
-const CUSTOM_OUTCOME: Outcome = { kind: 'hide', reason: 'severe_problem' };
+/** Hide reason for user-defined stop words. */
+const CUSTOM_OUTCOME: Outcome = { kind: 'hide', reason: 'custom_stop_word' };
 
 export function isUsCountry(country: string | null): boolean {
   if (country === null) return false;

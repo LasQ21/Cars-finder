@@ -215,7 +215,7 @@ describe('textVerdict fields, badges, title', () => {
       false,
     );
     const v = textVerdict(makeListing({ description: 'Правый руль' }), ['правый руль']);
-    expect(v.matched).toContain('severe_problem:custom:правый руль');
+    expect(v.matched).toContain('custom_stop_word:custom:правый руль');
     expect(textVerdict(makeListing({ description: 'Газовое оборудование' }), ['газ*']).hide).toBe(
       true,
     );
