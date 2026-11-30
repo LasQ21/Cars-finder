@@ -1,4 +1,7 @@
 import type { Listing, PriceEstimate } from '@cars/shared/contracts';
+import { medianSorted, sortedCopy, withoutOutliersSorted } from './stats';
+
+export { medianSorted, quantileSorted, sortedCopy, withoutOutliersSorted } from './stats';
 
 export interface SqlQuery {
   sql: string;
@@ -14,26 +17,204 @@ export interface ComparableRow {
   priceUsd: number;
 }
 
-/** D1 query for close comparables (same make/model, year ±1, recent, not hidden). Implemented in T3. */
-export function comparablesQuery(_listing: Listing): SqlQuery {
-  throw new Error('not implemented (T3)');
-}
-
-/** D1 query for the wider fallback sample (year ±2, any mileage). Implemented in T3. */
-export function wideComparablesQuery(_listing: Listing): SqlQuery {
-  throw new Error('not implemented (T3)');
-}
-
 export interface PricingSettings {
   baseCostsUsd: number;
 }
 
-/** Market price + profit before repair. Implemented in T3. */
-export function estimatePrice(
-  _listing: Listing,
-  _close: readonly ComparableRow[],
-  _wide: readonly ComparableRow[] | null,
-  _settings: PricingSettings,
+// ---------------------------------------------------------------------------
+// Tunables
+// ---------------------------------------------------------------------------
+
+/** Close sample: same make/model, year within ±1. */
+export const CLOSE_YEAR_DELTA = 1;
+/** Wide fallback sample: same make/model, year within ±2, mileage ignored. */
+export const WIDE_YEAR_DELTA = 2;
+/** Only listings seen on the market within this window count as comparables. */
+export const COMPARABLES_MAX_AGE_DAYS = 45;
+/** Hard cap on rows pulled per query (keeps D1 read + CPU bounded). */
+export const COMPARABLES_LIMIT = 200;
+/** Comparable mileage must lie within ±40 % of the listing's mileage. */
+export const MILEAGE_TOLERANCE = 0.4;
+/** Minimum close comparables (after outlier removal) for `own_median`. */
+export const MIN_OWN_SAMPLE = 5;
+/** Minimum wide comparables (after outlier removal) for `wide_median`. */
+export const MIN_WIDE_SAMPLE = 3;
+
+const DAY_MS = 86_400_000;
+
+// ---------------------------------------------------------------------------
+// SQL
+// ---------------------------------------------------------------------------
+
+export interface ComparablesQueryOptions {
+  /**
+   * Reference "now" for the 45-day freshness window. Defaults to
+   * `listing.fetchedAt` so the query stays a pure function of its inputs.
+   */
+  now?: Date | string;
+}
+
+/**
+ * Lower bound for `last_seen_at`, as an ISO-8601 UTC string
+ * (`YYYY-MM-DDTHH:mm:ss.sssZ`, same shape the schema's strftime default produces,
+ * so plain string comparison in SQLite is chronological).
+ */
+export function lastSeenCutoffIso(listing: Listing, opts: ComparablesQueryOptions = {}): string {
+  const ref = opts.now ?? listing.fetchedAt;
+  let ms = (ref instanceof Date ? ref : new Date(ref)).getTime();
+  if (!Number.isFinite(ms)) ms = Date.now();
+  return new Date(ms - COMPARABLES_MAX_AGE_DAYS * DAY_MS).toISOString();
+}
+
+function buildComparablesQuery(
+  listing: Listing,
+  yearDelta: number,
+  opts: ComparablesQueryOptions,
+): SqlQuery {
+  // Uses idx_listings_model_year (make, model, year) for the range scan.
+  const sql =
+    'SELECT id, year, mileage_kkm AS mileageKkm, gearbox, price_usd AS priceUsd ' +
+    'FROM listings ' +
+    'WHERE make = ? AND model = ? AND year BETWEEN ? AND ? ' +
+    'AND hidden = 0 AND last_seen_at >= ? AND id <> ? AND price_usd > 0 ' +
+    'ORDER BY last_seen_at DESC ' +
+    `LIMIT ${COMPARABLES_LIMIT}`;
+  return {
+    sql,
+    params: [
+      listing.make,
+      listing.model,
+      listing.year - yearDelta,
+      listing.year + yearDelta,
+      lastSeenCutoffIso(listing, opts),
+      listing.id,
+    ],
+  };
+}
+
+/** D1 query for close comparables (same make/model, year ±1, recent, not hidden, not itself). */
+export function comparablesQuery(listing: Listing, opts: ComparablesQueryOptions = {}): SqlQuery {
+  return buildComparablesQuery(listing, CLOSE_YEAR_DELTA, opts);
+}
+
+/** D1 query for the wider fallback sample (year ±2, any mileage). */
+export function wideComparablesQuery(
+  listing: Listing,
+  opts: ComparablesQueryOptions = {},
+): SqlQuery {
+  return buildComparablesQuery(listing, WIDE_YEAR_DELTA, opts);
+}
+
+// ---------------------------------------------------------------------------
+// Estimation
+// ---------------------------------------------------------------------------
+
+function normGearbox(g: string | null): string | null {
+  if (g === null) return null;
+  const t = g.trim().toLowerCase();
+  return t === '' ? null : t;
+}
+
+/** Mileage 0 or null is treated as unknown (0 is a placeholder in this segment). */
+function knownMileage(m: number | null): number | null {
+  return m !== null && Number.isFinite(m) && m > 0 ? m : null;
+}
+
+interface SampleFilter {
+  yearDelta: number;
+  useMileage: boolean;
+}
+
+/** Prices of rows that pass the comparability rules, sorted ascending, outliers removed. */
+function samplePrices(listing: Listing, rows: readonly ComparableRow[], f: SampleFilter): number[] {
+  const gb = normGearbox(listing.gearbox);
+  const m = f.useMileage ? knownMileage(listing.mileageKkm) : null;
+  const mLo = m === null ? 0 : m * (1 - MILEAGE_TOLERANCE);
+  const mHi = m === null ? 0 : m * (1 + MILEAGE_TOLERANCE);
+
+  const prices: number[] = [];
+  for (const r of rows) {
+    if (r.id === listing.id) continue;
+    if (!Number.isFinite(r.priceUsd) || r.priceUsd <= 0) continue;
+    if (Math.abs(r.year - listing.year) > f.yearDelta) continue;
+    if (gb !== null) {
+      const rg = normGearbox(r.gearbox);
+      if (rg !== null && rg !== gb) continue;
+    }
+    if (m !== null) {
+      const rm = knownMileage(r.mileageKkm);
+      if (rm !== null && (rm < mLo || rm > mHi)) continue;
+    }
+    prices.push(r.priceUsd);
+  }
+  return withoutOutliersSorted(sortedCopy(prices));
+}
+
+const CLOSE_FILTER: SampleFilter = { yearDelta: CLOSE_YEAR_DELTA, useMileage: true };
+const WIDE_FILTER: SampleFilter = { yearDelta: WIDE_YEAR_DELTA, useMileage: false };
+
+/** Number of usable close comparables (after all filters and outlier removal). */
+export function closeSampleSize(listing: Listing, close: readonly ComparableRow[]): number {
+  return samplePrices(listing, close, CLOSE_FILTER).length;
+}
+
+/**
+ * Whether the Worker should run `wideComparablesQuery` before calling
+ * `estimatePrice` (i.e. the close sample alone is too small).
+ */
+export function needsWideSample(listing: Listing, close: readonly ComparableRow[]): boolean {
+  return closeSampleSize(listing, close) < MIN_OWN_SAMPLE;
+}
+
+function withMarket(
+  listing: Listing,
+  sorted: readonly number[],
+  method: 'own_median' | 'wide_median',
+  settings: PricingSettings,
 ): PriceEstimate {
-  return { marketPriceUsd: null, sampleSize: 0, method: 'none', profitBeforeRepairUsd: null };
+  const market = Math.round(medianSorted(sorted));
+  return {
+    marketPriceUsd: market,
+    sampleSize: sorted.length,
+    method,
+    profitBeforeRepairUsd: Math.round(market - listing.priceUsd - settings.baseCostsUsd),
+  };
+}
+
+/**
+ * Market price (median of comparables) + profit before repair.
+ *
+ * 1. Close rows: year ±1, mileage ±40 % (only when both sides know it, 0 = unknown),
+ *    same gearbox (only when both sides know it), Tukey IQR outliers dropped.
+ *    ≥ MIN_OWN_SAMPLE → `own_median`.
+ * 2. Otherwise wide rows (year ±2, mileage ignored, gearbox rule kept), IQR.
+ *    ≥ MIN_WIDE_SAMPLE → `wide_median` (Worker adds `low_data`, see `isLowData`).
+ * 3. Otherwise `none` (no made-up price from 1–2 cars).
+ *
+ * Pass `wide = null` when the wide query was not run.
+ */
+export function estimatePrice(
+  listing: Listing,
+  close: readonly ComparableRow[],
+  wide: readonly ComparableRow[] | null,
+  settings: PricingSettings,
+): PriceEstimate {
+  const own = samplePrices(listing, close, CLOSE_FILTER);
+  if (own.length >= MIN_OWN_SAMPLE) return withMarket(listing, own, 'own_median', settings);
+
+  const wideSample = wide === null ? [] : samplePrices(listing, wide, WIDE_FILTER);
+  if (wideSample.length >= MIN_WIDE_SAMPLE)
+    return withMarket(listing, wideSample, 'wide_median', settings);
+
+  return {
+    marketPriceUsd: null,
+    sampleSize: Math.max(own.length, wideSample.length),
+    method: 'none',
+    profitBeforeRepairUsd: null,
+  };
+}
+
+/** True when the estimate came from the wide fallback sample → Worker adds flag `low_data`. */
+export function isLowData(estimate: PriceEstimate): boolean {
+  return estimate.method === 'wide_median';
 }
