@@ -41,3 +41,13 @@ export const ListingSchema = z.object({
   fetchedAt: z.string().datetime({ offset: true }),
 });
 export type Listing = z.infer<typeof ListingSchema>;
+
+/**
+ * Normalized values for `Listing.gearbox` / `Listing.fuel` that collectors must emit
+ * when they recognise the site's wording (otherwise keep the raw string).
+ * Search filters and the Mini App use the same values.
+ */
+export const GEARBOXES = ['manual', 'automatic', 'robot', 'cvt'] as const;
+export type Gearbox = (typeof GEARBOXES)[number];
+export const FUELS = ['petrol', 'gas_petrol', 'diesel', 'hybrid', 'electric'] as const;
+export type Fuel = (typeof FUELS)[number];

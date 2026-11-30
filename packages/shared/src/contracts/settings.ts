@@ -26,3 +26,7 @@ export const DEFAULT_SETTINGS: Omit<UserSettings, 'userId'> = {
 export const TIMEZONE = 'Europe/Kyiv';
 export const RESELLER_MIN_LISTINGS = 3;
 export const RESELLER_WINDOW_DAYS = 60;
+
+/** Body of PUT /api/settings. */
+export const SettingsUpdateSchema = UserSettingsSchema.omit({ userId: true }).partial();
+export type SettingsUpdate = z.infer<typeof SettingsUpdateSchema>;

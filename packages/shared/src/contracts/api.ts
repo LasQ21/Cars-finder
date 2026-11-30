@@ -76,3 +76,9 @@ export function netProfitUsd(profitBeforeRepairUsd: number | null, repairUsd: nu
   if (profitBeforeRepairUsd === null) return null;
   return profitBeforeRepairUsd - (repairUsd ?? 0);
 }
+
+export type MarketQuery = z.infer<typeof MarketQuerySchema>;
+
+/** GET /api/favorites */
+export const FavoritesResponseSchema = z.array(FavoriteDtoSchema);
+export type FavoritesResponse = z.infer<typeof FavoritesResponseSchema>;

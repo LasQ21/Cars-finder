@@ -17,3 +17,7 @@ export const SearchParamsSchema = z.object({
   minProfitUsd: z.number().int().nonnegative(),
 });
 export type SearchParams = z.infer<typeof SearchParamsSchema>;
+
+/** Body of POST/PUT /api/searches: the server assigns `id` and `ownerUserId`. */
+export const SearchInputSchema = SearchParamsSchema.omit({ id: true, ownerUserId: true });
+export type SearchInput = z.infer<typeof SearchInputSchema>;
