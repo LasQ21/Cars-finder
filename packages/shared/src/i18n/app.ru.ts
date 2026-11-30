@@ -55,6 +55,7 @@ export const appRu = {
   'app.gearbox.cvt': 'Вариатор',
   'app.fuel.petrol': 'Бензин',
   'app.fuel.gas_petrol': 'Газ/бензин',
+  'app.fuel.gas': 'Газ',
   'app.fuel.diesel': 'Дизель',
   'app.fuel.hybrid': 'Гибрид',
   'app.fuel.electric': 'Электро',

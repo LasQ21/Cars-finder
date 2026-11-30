@@ -57,6 +57,7 @@ export const appUk: Record<keyof typeof appRu, string> = {
   'app.gearbox.cvt': 'Варіатор',
   'app.fuel.petrol': 'Бензин',
   'app.fuel.gas_petrol': 'Газ/бензин',
+  'app.fuel.gas': 'Газ',
   'app.fuel.diesel': 'Дизель',
   'app.fuel.hybrid': 'Гібрид',
   'app.fuel.electric': 'Електро',

@@ -80,6 +80,5 @@ export function modelLabel(makeKey: string, modelKey: string): string {
   return m?.label ?? capitalize(modelKey);
 }
 
-/** Normalized gearbox / fuel values used in SearchParams (see report: contract request). */
-export const GEARBOXES = ['manual', 'automatic', 'robot', 'cvt'] as const;
-export const FUELS = ['petrol', 'gas_petrol', 'diesel', 'hybrid', 'electric'] as const;
+/** Normalized gearbox / fuel values used in SearchParams. */
+export { FUELS, GEARBOXES } from '@cars/shared/contracts';
