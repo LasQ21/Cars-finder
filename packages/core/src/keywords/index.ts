@@ -7,18 +7,22 @@
  *   - space    — one or more whitespace characters (hyphens/dashes in the text
  *                are normalized to spaces, so write `трейд ин`, not `трейд-ин`);
  *   - `(a|b)`  — alternatives, `?` — optional previous char/group;
+ *   - `#`      — a number ("10", "100+");
  *   - every other character is literal.
  * Each pattern is matched on whole words only (`торг` never matches `торговый`).
  *
  * Negations around a match ("не бита", "без ДТП", "арестов нет",
  * "перекупам не беспокоить") are handled in `filters/negation.ts`.
+ *
+ * Ambiguous words live in their own lists together with `*_EXCEPT_*` lists:
+ * a match is ignored when an exception word is nearby (same segment between
+ * commas, or same sentence — see the doc comment of each list).
  */
 
-/** Hide: imported from the USA (auctions, insurance write-offs). */
+/** Hide: imported from the USA (auctions, insurance write-offs). Unambiguous words only. */
 export const US_IMPORT_KEYWORDS: readonly string[] = [
   'сша',
   'usa',
-  'америк*',
   '(из|с|со|з|зі|із) штат*',
   'copart',
   'копарт*',
@@ -28,13 +32,88 @@ export const US_IMPORT_KEYWORDS: readonly string[] = [
   'манхейм*',
   'аукцион*',
   'аукціон*',
-  'тотал(а|е|у|ом|ы|и)?',
-  'страхов(ой|ого|ому|ым|ий|им) (случа*|випад*)',
   'carfax',
   'карфакс*',
   'autocheck',
   'salvage',
   'clean title',
+];
+
+/**
+ * Hide: "from America" sense only. Bare "америк*" is too ambiguous
+ * ("двигатель американский", "версия для Америки"), so only the import
+ * meaning is listed: "из/з Америки", "американка", "американец" (about the car).
+ */
+export const US_AMERICA_KEYWORDS: readonly string[] = [
+  '(из|с|со|з|із|зі) (северной |північної )?америк(и|і)',
+  'американк(а|у|и|е|і|ой|ою)',
+  'американ(ец|ця|цем|ці|цы|цев)',
+];
+
+/**
+ * Ignore a US_AMERICA match when one of these words comes earlier in the same
+ * segment (between commas): "двигатель из Америки", "запчасти с Америки".
+ */
+export const US_AMERICA_EXCEPT_BEFORE: readonly string[] = [
+  'двигател*',
+  'двигун*',
+  'мотор*',
+  'сборк*',
+  'збірк*',
+  'производств*',
+  'виробництв*',
+  'модел*',
+  'верси*',
+  'версі*',
+  'рын*',
+  'ринк*',
+  'запчаст*',
+  'детал*',
+  'з/ч',
+  'резин*',
+  'шин*',
+  'диск*',
+  'масл*',
+  'олив*',
+  'мастил*',
+  'магнитол*',
+  'магнітол*',
+  'оптик*',
+  'фар(а|ы|и)',
+  'коробк*',
+  'кпп',
+  'акпп',
+];
+
+/** Hide: insurance write-off ("тотал") in the car sense. Total is also an oil brand. */
+export const US_TOTAL_KEYWORDS: readonly string[] = [
+  'тотал(а|е|у|ом|ы|и|і)?',
+  'тотальн* (ущерб*|збит*|пошкоджен*|поврежден*|списан*)',
+  'total loss',
+];
+
+/** Ignore a US_TOTAL match when one of these is in the same segment (between commas). */
+export const US_TOTAL_EXCEPT: readonly string[] = [
+  'масл*',
+  'олив*',
+  'мастил*',
+  'моторн*',
+  'синтетик*',
+  'полусинтетик*',
+  'напівсинтетик*',
+  'quartz',
+  'кварц*',
+  'ineo',
+  'evolution',
+  'заливал*',
+  'залива*',
+  'залит*',
+  'заливаю',
+  'лью',
+  'ллю',
+  'лил*',
+  'заправ*',
+  'азс',
 ];
 
 /** Narrow subset applied to site badges (badges like "Аукціон" may mean something else). */
@@ -61,9 +140,6 @@ export const RESELLER_KEYWORDS: readonly string[] = [
   'наш* (авто)?площадк*',
   'на (нашей )?площадке',
   'наш* автосалон*',
-  '(в наличии|в наявності) (еще|ще|также|також|есть|є|другие|інші|более|більше|много|багато)',
-  '(еще|ще|также|також) (в наличии|в наявності)',
-  '(есть|є|имеются|маємо|имеем|у нас) (еще|ще|и другие|і інші|другие|інші) (авто|машин*|автомобил*|автомобіл*|вариант*|варіант*)',
   '(другие|інші) (наши |наші )?(авто|машин*|автомобил*|автомобіл*|объявлени*|оголошенн*) (в|у|на) (наличии|наявності|профиле|профілі|странице|сторінці|нашем|нашому|нашей|нашій)',
   'trade in',
   'tradein',
@@ -76,6 +152,31 @@ export const RESELLER_KEYWORDS: readonly string[] = [
   '(первый|первоначальн*|перший|початков*) (взнос|внесок)',
   'без справки о доходах',
   'без довідки про доход*',
+];
+
+/**
+ * Hide: "more cars in stock" wording. Only when a car word follows within a few
+ * words: "в наличии ещё 10 авто", not "в наличии есть зимняя резина".
+ * Fillers between: "еще/также/есть/более", a number, "других/разных".
+ */
+export const RESELLER_STOCK_KEYWORDS: readonly string[] = [
+  '(в наличии|в наявності) (еще|ще|также|також|есть|є|имеются|другие|інші|более|больше|більше|много|багато|свыше|понад|около|близько) ((еще|ще|также|також|есть|є|более|больше|більше|свыше|понад|около|близько|десятки|сотни|сотні) )?(# )?((других|інших|разных|різних|хороших|отличных|чудових|свежих|свіжих|пригнанных|пригнаних|подобных|подібних) )?(авто|автомобил*|автомобіл*|машин*|автівк*|вариант(ы|ов)|варіант(и|ів))',
+  '(в наличии|в наявності) # ((других|інших|разных|різних) )?(авто|автомобил*|автомобіл*|машин*|автівк*)',
+  '(еще|ще|также|також) (в наличии|в наявності) ((есть|є|более|больше|більше|свыше|понад|около|близько) )?(# )?((других|інших|разных|різних|другие|інші|разные|різні) )?(авто|автомобил*|автомобіл*|машин*|автівк*|вариант(ы|ов)|варіант(и|ів))',
+  '(есть|є|имеются|маємо|имеем|у нас) (еще|ще|и другие|і інші|другие|інші) (# )?(авто|машин*|автомобил*|автомобіл*|автівк*|вариант(ы|ов)|варіант(и|ів))',
+];
+
+/**
+ * Ignore a RESELLER_STOCK match when the same sentence says the other car is
+ * the seller's own ("есть ещё машина в семье, поэтому продаю").
+ */
+export const RESELLER_STOCK_EXCEPT_IN_SENTENCE: readonly string[] = [
+  "(в|у|для|на) (семье|семьи|семью|сім'ї|сім'ю|родині|родини|родину)",
+  "(наша|моя) (семья|сім'я|родина)",
+  '(втор(ая|ой|ую|ое|ого)|друг(а|у|ої|ий|ого)) (машин*|авто*|автівк*)',
+  '(поэтому|потому|тому|через это|через це) (и |і |й )?(эту |ее |цю |її |машину |авто )?(продаю|продам|продаем|продаємо|продается|продається)',
+  '(у|для) (жены|мужа|дружини|чоловіка|сына|сина|дочери|доньки|родителей|батьків)',
+  'ненадобност*',
 ];
 
 /**
@@ -131,6 +232,8 @@ export const SEVERE_KEYWORDS: readonly string[] = [
 
 /** Flag only: minor repair may be needed. */
 export const POSSIBLE_REPAIR_KEYWORDS: readonly string[] = [
+  // An insurance case is common for any car; an import write-off is caught by US_TOTAL_KEYWORDS.
+  'страхов(ой|ого|ому|ым|ых|ые|ий|им|их|і) (случа*|випад*)',
   'царапин*',
   'царапк*',
   'подряпин*',

@@ -71,6 +71,71 @@ function fullClause(text: string, start: number, end: number): string {
   return text.slice(s, e);
 }
 
+/** Characters that end a segment (a clause part between commas, brackets, ...). */
+const SEGMENT_END = new Set([...CLAUSE_END, ',', ':', '(', ')', '"', '«', '»']);
+
+function segmentStart(text: string, from: number): number {
+  const min = Math.max(0, from - WINDOW);
+  for (let i = from - 1; i >= min; i--) if (SEGMENT_END.has(text[i]!)) return i + 1;
+  return min;
+}
+
+function segmentEnd(text: string, from: number): number {
+  const max = Math.min(text.length, from + WINDOW);
+  for (let i = from; i < max; i++) if (SEGMENT_END.has(text[i]!)) return i;
+  return max;
+}
+
+/**
+ * Per-keyword-group exceptions for ambiguous words ("масло Тотал",
+ * "двигатель из Америки", "есть ещё машина в семье"). Non-global regexes.
+ */
+export interface Exceptions {
+  /** Word earlier in the same segment. */
+  before?: RegExp;
+  /** Word anywhere in the same segment (before or after the match). */
+  segment?: RegExp;
+  /** Word anywhere in the same sentence. */
+  sentence?: RegExp;
+}
+
+/** Compiles exception word lists (keyword DSL) once. */
+export function compileExceptions(lists: {
+  before?: readonly string[];
+  segment?: readonly string[];
+  sentence?: readonly string[];
+}): Exceptions {
+  const re = (words: readonly string[] | undefined) =>
+    words && words.length > 0
+      ? new RegExp(`${WB_LEFT}${dslAlternation(words)}${WB_RIGHT}`, 'u')
+      : undefined;
+  const out: Exceptions = {};
+  const before = re(lists.before);
+  const segment = re(lists.segment);
+  const sentence = re(lists.sentence);
+  if (before) out.before = before;
+  if (segment) out.segment = segment;
+  if (sentence) out.sentence = sentence;
+  return out;
+}
+
+/** True if an exception word is found around the match at [start, end). */
+export function isExcepted(text: string, start: number, end: number, ex: Exceptions): boolean {
+  if (ex.before || ex.segment) {
+    const before = text.slice(segmentStart(text, start), start);
+    if (ex.before?.test(before)) return true;
+    if (ex.segment) {
+      if (ex.segment.test(before)) return true;
+      if (ex.segment.test(text.slice(end, segmentEnd(text, end)))) return true;
+    }
+  }
+  if (ex.sentence) {
+    const sentence = text.slice(clauseStart(text, start), clauseEnd(text, end));
+    if (ex.sentence.test(sentence)) return true;
+  }
+  return false;
+}
+
 /** True if the match at [start, end) must be ignored because of its context. */
 export function isSuppressed(text: string, start: number, end: number, ctx: MatchContext): boolean {
   const before = text.slice(clauseStart(text, start), start);
