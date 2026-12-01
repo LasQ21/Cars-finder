@@ -7,6 +7,7 @@
 // the live collector) and sends the cards to the Worker with mode "backfill": they
 // are stored only as comparables for market medians — no notifications, no heartbeat.
 // Polite: one request at a time, ≥ 8 s apart, stops on a block or an empty page.
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { textVerdict } from '@cars/core';
 import { INGEST_MAX_BYTES, IngestBatchSchema, type IngestBatch } from '@cars/shared/contracts';
@@ -16,6 +17,8 @@ import { createLogger } from './log';
 import type { IngestItem } from './sender';
 import { buildSearchUrl, KHARKIV_STATE_ID } from './sources/autoria/url';
 import { parseSearchPageDetailed } from './sources/autoria/search';
+import { ParseError } from './sources/autoria/errors';
+import type { Listing } from '@cars/shared/contracts';
 
 export const BOOTSTRAP_PAGE_SIZE = 100;
 export const BOOTSTRAP_BATCH = 50;
@@ -110,6 +113,7 @@ async function main(): Promise<void> {
 
   let total = 0;
   let hidden = 0;
+  let retried = false;
   for (const plan of plans) {
     for (let page = 0; page < plan.pages; page++) {
       const url = buildSearchUrl({
@@ -129,7 +133,26 @@ async function main(): Promise<void> {
         log.warn('page fetch failed, skipping', { plan: plan.label, page, error: (e as Error).message });
         continue;
       }
-      const { listings } = parseSearchPageDetailed(html, { fetchedAt: new Date(), regionId: plan.stateId });
+      let listings: Listing[];
+      try {
+        listings = parseSearchPageDetailed(html, { fetchedAt: new Date(), regionId: plan.stateId }).listings;
+      } catch (e) {
+        if (!(e instanceof ParseError)) throw e;
+        const file = saveDebugPage(html, plan, page);
+        const title = /<title>([^<]{0,120})/i.exec(html)?.[1] ?? '?';
+        log.warn('page without listings (site check / end of results / layout change)', {
+          plan: plan.label, page, code: e.code, title, saved: file,
+        });
+        if (page > 0 || retried) {
+          retried = false;
+          break; // end of results for this plan, or the site keeps refusing: next plan
+        }
+        retried = true;
+        log.info('waiting 60 s and retrying once');
+        await new Promise((r) => setTimeout(r, 60_000));
+        page--;
+        continue;
+      }
       if (listings.length === 0) break;
       const items: IngestItem[] = listings.map((listing) => ({
         listing,
@@ -144,6 +167,14 @@ async function main(): Promise<void> {
     }
   }
   finish(total, hidden, log);
+}
+
+function saveDebugPage(html: string, plan: BootstrapPlan, page: number): string {
+  const dir = path.resolve('logs');
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `bootstrap-${plan.stateId ?? 'ua'}-p${page}.html`);
+  writeFileSync(file, html);
+  return file;
 }
 
 function finish(total: number, hidden: number, log: ReturnType<typeof createLogger>): void {
