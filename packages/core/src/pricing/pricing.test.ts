@@ -8,6 +8,7 @@ import {
   isLowData,
   lastSeenCutoffIso,
   needsWideSample,
+  priceSanity,
   wideComparablesQuery,
 } from './index';
 
@@ -388,5 +389,14 @@ describe('wide sample mileage', () => {
     expect(e.method).toBe('wide_median');
     expect(e.marketPriceUsd).toBe(2100);
     expect(e.sampleSize).toBe(5);
+  });
+});
+
+describe('priceSanity', () => {
+  it('flags deep discounts and hides absurd ones', () => {
+    expect(priceSanity(4800, 6000)).toBe('ok'); // 80 %
+    expect(priceSanity(3800, 6000)).toBe('too_cheap'); // 63 %
+    expect(priceSanity(1300, 5699)).toBe('suspicious'); // 23 % — the wrecked Megane
+    expect(priceSanity(1000, null)).toBe('ok');
   });
 });

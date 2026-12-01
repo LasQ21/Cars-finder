@@ -50,6 +50,7 @@ export const botRu = {
   'deal.market': 'рынок ≈ ${amount} ({count} похожих)',
   'deal.marketUnknown': 'рынок: нет оценки',
   'deal.flag.possible_repair': '⚠️ возможен ремонт',
+  'deal.flag.too_cheap': '🚩 подозрительно дешево — проверь, не битая ли',
   'deal.flag.low_data': '⚠️ оценка приблизительная (годы ±2) — сверь «Похожие»',
   'deal.flag.bargain_hint': '🤝 торг',
   'deal.source.autoria': 'AUTO.RIA',

@@ -45,6 +45,7 @@ export const appUk: Record<keyof typeof appRu, string> = {
 
   // Flags and sources
   'app.flag.possible_repair': '⚠️ можливий ремонт',
+  'app.flag.too_cheap': '🚩 підозріло дешево',
   'app.flag.low_data': '⚠️ оцінка приблизна',
   'app.flag.bargain_hint': '🤝 торг',
   'app.source.autoria': 'AUTO.RIA',

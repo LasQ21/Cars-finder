@@ -10,10 +10,12 @@ export const HideReasonSchema = z.enum([
   'blocked_seller',
   /** A user-defined stop word matched. */
   'custom_stop_word',
+  /** Price below half of the market: almost always wrecked, for parts, or a scam. */
+  'suspicious_price',
 ]);
 export type HideReason = z.infer<typeof HideReasonSchema>;
 
-export const FlagReasonSchema = z.enum(['possible_repair', 'bargain_hint', 'low_data']);
+export const FlagReasonSchema = z.enum(['possible_repair', 'bargain_hint', 'low_data', 'too_cheap']);
 export type FlagReason = z.infer<typeof FlagReasonSchema>;
 
 export const FilterVerdictSchema = z.object({

@@ -43,6 +43,7 @@ export const appRu = {
 
   // Flags and sources
   'app.flag.possible_repair': '⚠️ возможен ремонт',
+  'app.flag.too_cheap': '🚩 подозрительно дешево',
   'app.flag.low_data': '⚠️ оценка приблизительная',
   'app.flag.bargain_hint': '🤝 торг',
   'app.source.autoria': 'AUTO.RIA',

@@ -2,6 +2,7 @@ import {
   estimatePrice,
   isLowData,
   mergeVerdicts,
+  priceSanity,
   sellerVerdict,
   wideComparablesQuery,
 } from '@cars/core';
@@ -114,6 +115,14 @@ export async function processBatch(
     // Stored estimate uses zero costs (= market − price); per-user costs below.
     const baseline = await priceFor(db, listing);
     verdict = withLowDataFlag(verdict, baseline);
+    const sanity = priceSanity(listing.priceUsd, baseline.marketPriceUsd);
+    if (sanity === 'suspicious') {
+      // Hidden: not notified and kept out of market medians.
+      verdict = mergeVerdicts(verdict, { hide: true, hideReasons: ['suspicious_price'], flags: [], matched: ['price<50% of market'] });
+      stmts.push(insertListingStmt(db, listing, verdict, baseline, now));
+      continue;
+    }
+    if (sanity === 'too_cheap') verdict = { ...verdict, flags: [...verdict.flags, 'too_cheap'] };
     stmts.push(insertListingStmt(db, listing, verdict, baseline, now));
 
     const duplicateOf = await crossSiteDuplicate(db, listing, now);

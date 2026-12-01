@@ -252,3 +252,20 @@ export function estimatePrice(
 export function isLowData(estimate: PriceEstimate): boolean {
   return estimate.method === 'wide_median';
 }
+
+/** Below this share of the market price a listing is hidden (wrecked / parts / scam). */
+export const SUSPICIOUS_PRICE_RATIO = 0.5;
+/** Below this share it is notified with a 🚩 "too cheap" warning. */
+export const TOO_CHEAP_RATIO = 0.65;
+
+/**
+ * Classifies how far below the market a price is. Real bargains for resale are
+ * 15–30 % under the market; far deeper discounts almost always hide damage.
+ */
+export function priceSanity(priceUsd: number, marketPriceUsd: number | null): 'ok' | 'too_cheap' | 'suspicious' {
+  if (marketPriceUsd === null || marketPriceUsd <= 0) return 'ok';
+  const ratio = priceUsd / marketPriceUsd;
+  if (ratio < SUSPICIOUS_PRICE_RATIO) return 'suspicious';
+  if (ratio < TOO_CHEAP_RATIO) return 'too_cheap';
+  return 'ok';
+}

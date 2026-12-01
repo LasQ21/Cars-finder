@@ -202,3 +202,21 @@ describe('cross-site duplicates', () => {
     expect(sent).toHaveLength(2);
   });
 });
+
+describe('price sanity', () => {
+  it('hides listings far below the market and flags deep discounts', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const wreck = makeListing({ priceUsd: 1300, fetchedAt: now.toISOString() });
+    await (await processBatch(db, batch([wreck]), notifier, now)).notifications;
+    expect(sent).toHaveLength(0);
+    expect(await db.prepare('SELECT hidden, hide_reasons FROM listings WHERE id = ?').bind(wreck.id).first())
+      .toEqual({ hidden: 1, hide_reasons: '["suspicious_price"]' });
+
+    const cheap = makeListing({ priceUsd: 3600, fetchedAt: now.toISOString() });
+    await (await processBatch(db, batch([cheap]), notifier, now)).notifications;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.deal.verdict.flags).toContain('too_cheap');
+  });
+});
