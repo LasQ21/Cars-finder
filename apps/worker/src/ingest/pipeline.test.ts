@@ -177,3 +177,28 @@ describe('backfill refresh', () => {
     expect(row).toEqual({ body_type: 'wagon' });
   });
 });
+
+describe('cross-site duplicates', () => {
+  it('does not notify the same car twice when it appears on OLX after AUTO.RIA', async () => {
+    await seedMarket();
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const ria = makeListing({ priceUsd: 4800, plate: 'AX1234KH', fetchedAt: now.toISOString() });
+    await (await processBatch(db, batch([ria]), notifier, now)).notifications;
+    expect(sent).toHaveLength(1);
+
+    const olx = makeListing({
+      id: 'olx:777', source: 'olx', externalId: '777', url: 'https://www.olx.ua/d/uk/obyavlenie/x-ID1.html',
+      priceUsd: 4700, plate: 'AX1234KH', fetchedAt: now.toISOString(),
+    });
+    await (await processBatch(db, { ...batch([olx]), source: 'olx' }, notifier, now)).notifications;
+    expect(sent).toHaveLength(1);
+
+    const other = makeListing({
+      id: 'olx:778', source: 'olx', externalId: '778', url: 'https://www.olx.ua/d/uk/obyavlenie/y-ID2.html',
+      priceUsd: 4700, plate: 'AX9999KH', fetchedAt: now.toISOString(),
+    });
+    await (await processBatch(db, { ...batch([other]), source: 'olx' }, notifier, now)).notifications;
+    expect(sent).toHaveLength(2);
+  });
+});

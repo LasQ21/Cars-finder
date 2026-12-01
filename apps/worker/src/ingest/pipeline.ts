@@ -9,6 +9,7 @@ import type { ComparableRow } from '@cars/core';
 import type { Deal, FilterVerdict, IngestBatch, Listing, PriceEstimate } from '@cars/shared/contracts';
 import {
   blockedSellers,
+  crossSiteDuplicate,
   existingPrices,
   insertListingStmt,
   sellerCountStmt,
@@ -114,6 +115,12 @@ export async function processBatch(
     const baseline = await priceFor(db, listing);
     verdict = withLowDataFlag(verdict, baseline);
     stmts.push(insertListingStmt(db, listing, verdict, baseline, now));
+
+    const duplicateOf = await crossSiteDuplicate(db, listing, now);
+    if (duplicateOf) {
+      console.log(`[ingest] ${listing.id} is the same car as ${duplicateOf}; not notifying again`);
+      continue;
+    }
 
     for (const [userIdx, u] of users.entries()) {
       const market = baseline.marketPriceUsd;

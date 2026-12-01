@@ -62,7 +62,8 @@ const DEAL_ACTION_KEYS: Record<DealAction, { idle: I18nKey; done: I18nKey }> = {
  */
 /** Public AUTO.RIA page with all listings of the same make/model (for a quick price check). */
 export function similarUrl(listing: { source?: string; make?: string; model?: string }): string | null {
-  if (listing.source !== 'autoria' || !listing.make || !listing.model) return null;
+  // AUTO.RIA has the most listings to compare with, also for cars found on OLX.
+  if (!listing.make || !listing.model) return null;
   const slug = /^[a-z0-9-]+$/;
   if (!slug.test(listing.make) || !slug.test(listing.model)) return null;
   return `https://auto.ria.com/uk/car/${listing.make}/${listing.model}/`;

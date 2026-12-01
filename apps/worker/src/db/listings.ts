@@ -44,15 +44,16 @@ export function insertListingStmt(
   return db
     .prepare(
       `INSERT INTO listings (id, source, external_id, make, model, year, mileage_kkm, price_usd,
-         gearbox, fuel, body_type, region_id, seller_key, is_dealer, hidden, hide_reasons, data_json,
-         first_seen_at, last_seen_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         gearbox, fuel, body_type, region_id, seller_key, is_dealer, vin, plate, hidden, hide_reasons,
+         data_json, first_seen_at, last_seen_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO NOTHING`,
     )
     .bind(
       l.id, l.source, l.externalId, l.make, l.model, l.year, l.mileageKkm, l.priceUsd,
       l.gearbox, l.fuel, l.bodyType ?? null, l.regionId, l.sellerKey,
       l.isDealer === null ? null : Number(l.isDealer),
+      l.vin, l.plate,
       Number(verdict.hide), JSON.stringify(verdict.hideReasons), JSON.stringify(data), ts, ts,
     );
 }
@@ -184,4 +185,28 @@ export async function blockedSellers(db: D1Database, keys: readonly string[]): P
     for (const r of rows.results) out.add(r.seller_key);
   }
   return out;
+}
+
+/**
+ * Ids of other-source listings (seen within `days`) that are the same car by VIN or plate.
+ * Used to avoid notifying twice when a seller posts on AUTO.RIA and OLX.
+ */
+export async function crossSiteDuplicate(
+  db: D1Database,
+  l: Listing,
+  now: Date,
+  days = 30,
+): Promise<string | null> {
+  if (!l.vin && !l.plate) return null;
+  const since = isoDaysAgo(now, days);
+  const row = await db
+    .prepare(
+      `SELECT id FROM listings
+       WHERE source <> ? AND last_seen_at >= ?
+         AND ((? IS NOT NULL AND vin = ?) OR (? IS NOT NULL AND plate = ?))
+       LIMIT 1`,
+    )
+    .bind(l.source, since, l.vin, l.vin, l.plate, l.plate)
+    .first<{ id: string }>();
+  return row?.id ?? null;
 }
