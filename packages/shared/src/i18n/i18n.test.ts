@@ -8,6 +8,6 @@ describe('i18n', () => {
     );
   });
   it('uk has the same keys as ru', () => {
-    expect(t('uk', 'deal.flag.low_data')).toBe('⚠️ мало даних');
+    expect(t('uk', 'deal.flag.bargain_hint')).toBe('🤝 торг');
   });
 });

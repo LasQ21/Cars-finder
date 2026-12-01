@@ -52,7 +52,7 @@ export const botUk: Record<keyof typeof botRu, string> = {
   'deal.market': 'ринок ≈ ${amount} ({count} схожих)',
   'deal.marketUnknown': 'ринок: немає оцінки',
   'deal.flag.possible_repair': '⚠️ можливий ремонт',
-  'deal.flag.low_data': '⚠️ мало даних',
+  'deal.flag.low_data': '⚠️ оцінка приблизна (роки ±2) — звір «Схожі»',
   'deal.flag.bargain_hint': '🤝 торг',
   'deal.source.autoria': 'AUTO.RIA',
   'deal.source.olx': 'OLX',
