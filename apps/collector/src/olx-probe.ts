@@ -8,10 +8,32 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { textVerdict } from '@cars/core';
 import { PoliteFetcher } from './http';
+import { parseOlxSearchPageDetailed } from './sources/olx/search';
 
 const DEFAULT_URL =
-  'https://www.olx.ua/uk/transport/legkovye-avtomobili/kharkovskaya-oblast/?currency=USD&search%5Border%5D=created_at%3Adesc';
+  'https://www.olx.ua/uk/transport/legkovye-avtomobili/kha/?currency=USD&search%5Border%5D=created_at%3Adesc';
+
+/** Our production parser on the same page (offline check, no extra request). */
+function checkWithOurParser(html: string): void {
+  try {
+    const r = parseOlxSearchPageDetailed(html, { fetchedAt: new Date() });
+    const reasons = new Map<string, number>();
+    for (const s of r.skipped) reasons.set(s.reason, (reasons.get(s.reason) ?? 0) + 1);
+    console.log('\nOUR PARSER: cards', r.cardCount, 'listings', r.listings.length, 'skipped', r.skipped.length);
+    console.log('skipped reasons:', Object.fromEntries(reasons));
+    for (const l of r.listings.slice(0, 6)) {
+      const v = textVerdict(l);
+      console.log(
+        `  ${l.title} | $${l.priceUsd} | ${l.mileageKkm}k | ${l.fuel} ${l.engineL ?? ''} ${l.gearbox} ${l.bodyType ?? ''}` +
+          ` | ${l.city} | dealer=${l.isDealer} | ${v.hide ? `HIDE ${v.hideReasons.join(',')}` : 'ok'} ${v.flags.join(',')}`,
+      );
+    }
+  } catch (e) {
+    console.log('\nOUR PARSER FAILED:', String(e));
+  }
+}
 
 const hash = (v: unknown) => createHash('sha256').update(String(v)).digest('hex').slice(0, 10);
 
@@ -80,7 +102,8 @@ async function main(): Promise<void> {
   if (state && typeof state === 'object') console.log('state keys:', Object.keys(state).slice(0, 20));
   const ads = findAds(state);
   console.log('ads found:', ads?.length ?? 0);
-  if (!ads) return;
+  checkWithOurParser(html);
+  if (argv.includes('--brief') || !ads) return;
   type Ad = Record<string, any>;
   const catIds = new Set<number>();
   const paramKeys = new Map<string, number>();
