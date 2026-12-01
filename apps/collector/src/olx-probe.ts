@@ -1,0 +1,86 @@
+// One-off probe of a public OLX search page (run from home; OLX blocks datacenter IPs).
+//
+//   pnpm olx-probe "<OLX search URL copied from the browser>"
+//
+// Fetches ONE page politely, saves it to logs/olx-probe.html and prints a short,
+// privacy-safe summary of how listings are embedded (no phones, user ids hashed).
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { PoliteFetcher } from './http';
+
+const DEFAULT_URL =
+  'https://www.olx.ua/uk/transport/legkovye-avtomobili/kharkovskaya-oblast/?currency=USD&search%5Border%5D=created_at%3Adesc';
+
+const hash = (v: unknown) => createHash('sha256').update(String(v)).digest('hex').slice(0, 10);
+
+/** Redact anything that looks personal before printing. */
+function scrub(v: unknown, key = ''): unknown {
+  if (Array.isArray(v)) return v.slice(0, 3).map((x) => scrub(x, key));
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (/phone|email|token|contact/i.test(k)) out[k] = '[redacted]';
+      else if (/^(user|seller|owner)$/i.test(key) && /^(id|uuid|name|photo|logo)$/i.test(k)) out[k] = `#${hash(val)}`;
+      else out[k] = scrub(val, k);
+    }
+    return out;
+  }
+  if (typeof v === 'string' && v.length > 120) return `${v.slice(0, 120)}…`;
+  return v;
+}
+
+function findAds(o: unknown, depth = 0): unknown[] | null {
+  if (depth > 8 || !o || typeof o !== 'object') return null;
+  if (Array.isArray(o)) {
+    if (o.length > 3 && o.every((x) => x && typeof x === 'object' && 'id' in x && ('title' in x || 'url' in x)))
+      return o;
+    for (const x of o) {
+      const r = findAds(x, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  }
+  for (const v of Object.values(o)) {
+    const r = findAds(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
+async function main(): Promise<void> {
+  const url = process.argv.slice(2).find((a) => a.startsWith('https://www.olx.ua/')) ?? DEFAULT_URL;
+  const html = await new PoliteFetcher().getText(url);
+  const dir = path.resolve('logs');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'olx-probe.html'), html);
+
+  console.log('URL:', url);
+  console.log('size:', html.length, 'title:', /<title>([^<]{0,150})/i.exec(html)?.[1]);
+  const markers = ['__PRERENDERED_STATE__', '__NEXT_DATA__', '__INITIAL_STATE__', 'application/ld+json', 'data-cy="l-card"'];
+  for (const m of markers) console.log('marker', m, html.split(m).length - 1);
+
+  let state: unknown = null;
+  const pre = /window\.__PRERENDERED_STATE__\s*=\s*("(?:[^"\\]|\\.)*")/.exec(html);
+  const next = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  try {
+    if (pre?.[1]) state = JSON.parse(JSON.parse(pre[1]) as string);
+    else if (next?.[1]) state = JSON.parse(next[1]);
+  } catch (e) {
+    console.log('state parse error:', String(e));
+  }
+  if (state && typeof state === 'object') console.log('state keys:', Object.keys(state).slice(0, 20));
+  const ads = findAds(state);
+  console.log('ads found:', ads?.length ?? 0);
+  if (ads?.[0]) {
+    const first = ads[0] as Record<string, unknown>;
+    console.log('ad keys:', Object.keys(first));
+    console.log('FIRST AD (scrubbed):');
+    console.log(JSON.stringify(scrub(first), null, 1).slice(0, 6000));
+  }
+}
+
+main().catch((e) => {
+  console.error('probe failed:', String(e));
+  process.exit(1);
+});
