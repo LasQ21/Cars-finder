@@ -93,9 +93,43 @@ console.log(`database_id = ${db.uuid}`);
 
 step('Applying migrations');
 wrangler(['d1', 'migrations', 'apply', DB_NAME, '--remote'], { inherit: true });
+const tables = JSON.parse(
+  wrangler(['d1', 'execute', DB_NAME, '--remote', '--json', '--command',
+    "SELECT name FROM sqlite_master WHERE type='table'"]),
+)
+  .flatMap((r) => r.results ?? [])
+  .map((r) => r.name);
+const required = ['users', 'listings', 'deals', 'favorites', 'collector_heartbeat'];
+const missing = required.filter((t) => !tables.includes(t));
+if (missing.length) {
+  console.error(
+    `\n✘ D1 "${DB_NAME}" is missing tables: ${missing.join(', ')}.\n` +
+      `  Tables found: ${tables.join(', ') || '(none)'}\n` +
+      '  The database probably belongs to another project. Delete or rename it in the\n' +
+      '  Cloudflare dashboard (Storage & Databases → D1) and run this script again.',
+  );
+  process.exit(1);
+}
+console.log(`Tables OK: ${required.join(', ')}`);
 
 step('Deploying Worker');
-const out = wrangler(['deploy']);
+let out;
+try {
+  out = wrangler(['deploy']);
+} catch (e) {
+  const text = `${e.stdout ?? ''}${e.stderr ?? ''}`;
+  const onboarding = text.match(/https:\/\/dash\.cloudflare\.com\/\S+\/workers\/onboarding/)?.[0];
+  if (/workers\.dev subdomain/i.test(text)) {
+    console.error(
+      '\n✘ Your Cloudflare account has no workers.dev subdomain yet.\n' +
+        `  Open ${onboarding ?? 'https://dash.cloudflare.com → Workers & Pages'}\n` +
+        '  choose any free name (e.g. your nickname) and confirm, then run this script again.',
+    );
+    process.exit(1);
+  }
+  console.error(text);
+  throw e;
+}
 console.log(out.split('\n').filter((l) => /https:\/\/|Uploaded|Deployed/.test(l)).join('\n'));
 const url = out.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/)?.[0] ?? local.workerUrl;
 if (!url) throw new Error('Could not detect workers.dev URL — open Workers & Pages once to pick a subdomain');
