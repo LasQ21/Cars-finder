@@ -211,11 +211,27 @@ if (!names.includes('BOT_TOKEN')) {
       '  name BOT_TOKEN, value = token from @BotFather. Then run this script again.',
   );
 } else {
-  const res = await fetch(`${url}/admin/setup`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${secrets.INGEST_TOKEN}` },
-  });
-  console.log(res.status, await res.text());
+  // Fresh secrets take a few seconds to reach the Worker: retry until Telegram accepts.
+  let ok = false;
+  for (let attempt = 1; attempt <= 6 && !ok; attempt++) {
+    if (attempt > 1) await new Promise((r) => setTimeout(r, 5000));
+    try {
+      const res = await fetch(`${url}/admin/setup`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${secrets.INGEST_TOKEN}` },
+      });
+      const body = await res.text();
+      ok = res.ok && body.includes('"ok":true');
+      console.log(`attempt ${attempt}: ${res.status} ${body}`);
+    } catch (e) {
+      console.log(`attempt ${attempt}: ${e}`);
+    }
+  }
+  if (!ok) {
+    console.error('✘ Telegram webhook is NOT set. Re-run this script in a minute.');
+    process.exit(1);
+  }
+  console.log('Telegram webhook set.');
 }
 
 const health = await fetch(`${url}/api/health`).then((r) => r.text()).catch((e) => String(e));
