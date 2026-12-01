@@ -22,7 +22,9 @@ pnpm setup:cloudflare -- --users 111111111,222222222 --dev 222222222
 лежать у `.cars-finder.local.json`, він у .gitignore) → пише
 `apps/collector/.env` → якщо `BOT_TOKEN` вже є — підключає webhook.
 
-`BOT_TOKEN` скрипт не чіпає: додай його в панелі Cloudflare
+`BOT_TOKEN` можна передати змінною середовища (не аргументом, щоб не лишився
+в історії): `read -rs BOT_TOKEN && export BOT_TOKEN` (вставити токен, Enter),
+потім команду вище. Або додай його в панелі Cloudflare
 (Workers & Pages → cars-finder → Settings → Variables and Secrets → Add →
 тип **Secret**, ім'я `BOT_TOKEN`) і запусти скрипт ще раз.
 

@@ -6,12 +6,95 @@
 дилер, пригін, ДТП, VIN) і надсилає все у Worker на Cloudflare. Щохвилини шле
 «пульс», тож бот знає, що збирач живий.
 
-Основний варіант — **домашній ноутбук з Windows**. Linux і Android (Termux)
-описано нижче коротше.
+Основний варіант — **домашній MacBook** (розділ 0). Windows, Linux і Android
+(Termux) описано нижче.
 
 ---
 
-## 1. Windows (основний варіант)
+## 0. macOS (MacBook — основний варіант)
+
+### 0.1. Node.js, pnpm і код
+
+```bash
+# Homebrew, якщо ще немає: https://brew.sh
+brew install node git
+corepack enable            # дає команду pnpm
+git clone https://github.com/LasQ21/Cars-finder.git ~/Cars-finder
+cd ~/Cars-finder
+git checkout claude/dreamy-ritchie-714n7j
+pnpm install
+```
+
+Тека має бути звичайною (наприклад `~/Cars-finder`), не прихованою і не в
+`~/Library`.
+
+### 0.2. Cloudflare і `.env`
+
+`pnpm setup:cloudflare -- --users <id1,id2> --dev <id>` (див. `docs/DEPLOY.md`)
+сам створить `apps/collector/.env` з правильними `INGEST_URL` та `INGEST_TOKEN`.
+
+Пробний запуск (Ctrl+C — зупинити):
+
+```bash
+cd ~/Cars-finder/apps/collector && pnpm start
+```
+
+Норма — рядок `cycle done` приблизно раз на хвилину.
+
+### 0.3. Автозапуск (LaunchAgent)
+
+```bash
+bash ~/Cars-finder/apps/collector/deploy/macos/install-launchd.sh
+```
+
+Збирач стартує одразу, після кожного входу в систему і перезапускається, якщо
+впав. Видалити: той самий скрипт з `--uninstall`.
+
+LaunchAgent працює, коли користувач **увійшов у систему**. Після
+перезавантаження Mac треба один раз увійти (або увімкнути автоматичний вхід:
+Системні параметри → Користувачі та групи; з FileVault він недоступний).
+
+### 0.4. Щоб MacBook не засинав
+
+```bash
+sudo pmset -c sleep 0 disksleep 0 displaysleep 10   # від мережі: не спати, екран гасне
+```
+
+Системні параметри → Акумулятор → Параметри → **«Не переходити в режим сну
+автоматично, коли дисплей вимкнено»** (від мережі) — увімкнути.
+
+Закрита кришка = сон. Варіанти: тримати кришку відкритою (екран погасне сам),
+або вимкнути сон повністю, навіть із закритою кришкою:
+
+```bash
+sudo pmset -a disablesleep 1     # повернути: sudo pmset -a disablesleep 0
+```
+
+(з закритою кришкою MacBook гріється сильніше — краще не накривати ним нічого).
+
+### 0.5. Відключення світла
+
+MacBook працює від батареї, а **роутер — ні**: без живлення роутера немає
+інтернету. Допоможе маленький DC-ДБЖ для роутера або павербанк з кабелем
+12 В. Збирач сам «наздожене» пропущене, коли інтернет повернеться.
+
+### 0.6. Перевірка
+
+- У боті `/status` — час останнього пульсу.
+- Лог: `tail -f ~/Cars-finder/apps/collector/logs/collector.log`
+  (значення повідомлень — у розділі 1.10).
+- Стан служби: `launchctl print gui/$(id -u)/ua.carsfinder.collector | grep -E 'state|pid'`.
+
+### 0.7. Оновлення
+
+```bash
+cd ~/Cars-finder && git pull && pnpm install
+launchctl kickstart -k gui/$(id -u)/ua.carsfinder.collector
+```
+
+---
+
+## 1. Windows
 
 ### 1.1. Встановити Node.js 20+ і Git
 

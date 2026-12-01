@@ -8,9 +8,10 @@
 // .cars-finder.local.json, gitignored) → write apps/collector/.env →
 // if BOT_TOKEN is already set in Cloudflare, register webhook via /admin/setup.
 //
-// BOT_TOKEN is never handled here: add it in the Cloudflare dashboard
-// (Workers & Pages → cars-finder → Settings → Variables and Secrets → Add → Secret)
-// and run this script again (or with --finish).
+// BOT_TOKEN: pass it via the BOT_TOKEN environment variable (never as an argument,
+// so it doesn't land in shell history/process list), or add it in the Cloudflare
+// dashboard (Workers & Pages → cars-finder → Settings → Variables and Secrets →
+// Add → Secret) and run this script again.
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -105,6 +106,7 @@ const secrets = {
   INGEST_TOKEN: local.ingestToken ?? randomBytes(32).toString('hex'),
   ALLOWED_USER_IDS: users,
   DEV_USER_ID: dev,
+  ...(process.env.BOT_TOKEN ? { BOT_TOKEN: process.env.BOT_TOKEN.trim() } : {}),
 };
 saveLocal({
   ...local,
