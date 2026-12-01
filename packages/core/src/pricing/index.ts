@@ -17,6 +17,8 @@ export interface ComparableRow {
   /** Normalized fuel / body type; older rows may lack them. */
   fuel?: string | null;
   bodyType?: string | null;
+  /** Engine displacement, litres. */
+  engineL?: number | null;
   priceUsd: number;
 }
 
@@ -81,7 +83,7 @@ function buildComparablesQuery(
 ): SqlQuery {
   // Uses idx_listings_model_year (make, model, year) for the range scan.
   const sql =
-    'SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, ' +
+    'SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, engine_l AS engineL, ' +
     'price_usd AS priceUsd ' +
     'FROM listings ' +
     'WHERE make = ? AND model = ? AND year BETWEEN ? AND ? ' +
@@ -124,6 +126,14 @@ function normGearbox(g: string | null | undefined): string | null {
   return t === '' ? null : t;
 }
 
+/** Max relative engine-size difference: 1.6 ≈ 1.8, but 1.6 ≠ 2.0 and 2.4 ≠ 3.5. */
+export const ENGINE_TOLERANCE = 0.15;
+
+function similarEngine(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (!a || !b || a <= 0 || b <= 0) return true;
+  return Math.abs(a - b) / Math.max(a, b) <= ENGINE_TOLERANCE + 1e-9;
+}
+
 /** Same value, or unknown on either side. */
 function compatible(a: string | null | undefined, b: string | null | undefined): boolean {
   const x = normGearbox(a);
@@ -161,6 +171,7 @@ function samplePrices(listing: Listing, rows: readonly ComparableRow[], f: Sampl
     // Diesel vs petrol and wagon vs hatchback differ noticeably in price.
     if (!compatible(listing.fuel, r.fuel)) continue;
     if (!compatible(listing.bodyType, r.bodyType)) continue;
+    if (!similarEngine(listing.engineL, r.engineL)) continue;
     if (m !== null) {
       const rm = knownMileage(r.mileageKkm);
       if (rm !== null && (rm < mLo || rm > mHi)) continue;

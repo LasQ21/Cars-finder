@@ -79,7 +79,7 @@ describe('comparablesQuery / wideComparablesQuery', () => {
   it('aliases columns to ComparableRow fields', () => {
     const { sql } = comparablesQuery(listing());
     expect(sql).toMatch(
-      /SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, price_usd AS priceUsd FROM listings/,
+      /SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, engine_l AS engineL, price_usd AS priceUsd FROM listings/,
     );
   });
 
@@ -398,5 +398,24 @@ describe('priceSanity', () => {
     expect(priceSanity(3800, 6000)).toBe('too_cheap'); // 63 %
     expect(priceSanity(1300, 5699)).toBe('suspicious'); // 23 % — the wrecked Megane
     expect(priceSanity(1000, null)).toBe('ok');
+  });
+});
+
+describe('engine size', () => {
+  it('compares only similar engines (±15 %)', () => {
+    const l = listing({ engineL: 3.5 });
+    const close = [
+      ...rows([7000, 7100, 7200, 7300, 7400], { engineL: 3.5 }),
+      ...rows([9000, 9000, 9000], { engineL: 2.4 }),
+      row(7150, { engineL: 3.3 }),
+    ];
+    const e = estimatePrice(l, close, null, settings);
+    expect(e.sampleSize).toBe(6);
+    expect(e.marketPriceUsd).toBe(7175);
+  });
+  it('treats 1.6 vs 2.0 as different and unknown as compatible', () => {
+    const l = listing({ engineL: 1.6 });
+    const close = [...rows([5000, 5000, 5000, 5000], { engineL: 2.0 }), ...rows([4000, 4000, 4000, 4000, 4000], { engineL: null })];
+    expect(estimatePrice(l, close, null, settings).sampleSize).toBe(5);
   });
 });
