@@ -14,11 +14,17 @@ export interface ComparableRow {
   year: number;
   mileageKkm: number | null;
   gearbox: string | null;
+  /** Normalized fuel / body type; older rows may lack them. */
+  fuel?: string | null;
+  bodyType?: string | null;
   priceUsd: number;
 }
 
 export interface PricingSettings {
   baseCostsUsd: number;
+  /** Overrides for MIN_OWN_SAMPLE / MIN_WIDE_SAMPLE (tests, tuning). */
+  minOwnSample?: number;
+  minWideSample?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -36,9 +42,9 @@ export const COMPARABLES_LIMIT = 200;
 /** Comparable mileage must lie within ±40 % of the listing's mileage. */
 export const MILEAGE_TOLERANCE = 0.4;
 /** Minimum close comparables (after outlier removal) for `own_median`. */
-export const MIN_OWN_SAMPLE = 5;
+export const MIN_OWN_SAMPLE = 8;
 /** Minimum wide comparables (after outlier removal) for `wide_median`. */
-export const MIN_WIDE_SAMPLE = 3;
+export const MIN_WIDE_SAMPLE = 5;
 
 const DAY_MS = 86_400_000;
 
@@ -73,7 +79,8 @@ function buildComparablesQuery(
 ): SqlQuery {
   // Uses idx_listings_model_year (make, model, year) for the range scan.
   const sql =
-    'SELECT id, year, mileage_kkm AS mileageKkm, gearbox, price_usd AS priceUsd ' +
+    'SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, ' +
+    'price_usd AS priceUsd ' +
     'FROM listings ' +
     'WHERE make = ? AND model = ? AND year BETWEEN ? AND ? ' +
     'AND hidden = 0 AND last_seen_at >= ? AND id <> ? AND price_usd > 0 ' +
@@ -109,10 +116,17 @@ export function wideComparablesQuery(
 // Estimation
 // ---------------------------------------------------------------------------
 
-function normGearbox(g: string | null): string | null {
-  if (g === null) return null;
+function normGearbox(g: string | null | undefined): string | null {
+  if (g === null || g === undefined) return null;
   const t = g.trim().toLowerCase();
   return t === '' ? null : t;
+}
+
+/** Same value, or unknown on either side. */
+function compatible(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = normGearbox(a);
+  const y = normGearbox(b);
+  return x === null || y === null || x === y;
 }
 
 /** Mileage 0 or null is treated as unknown (0 is a placeholder in this segment). */
@@ -141,6 +155,9 @@ function samplePrices(listing: Listing, rows: readonly ComparableRow[], f: Sampl
       const rg = normGearbox(r.gearbox);
       if (rg !== null && rg !== gb) continue;
     }
+    // Diesel vs petrol and wagon vs hatchback differ noticeably in price.
+    if (!compatible(listing.fuel, r.fuel)) continue;
+    if (!compatible(listing.bodyType, r.bodyType)) continue;
     if (m !== null) {
       const rm = knownMileage(r.mileageKkm);
       if (rm !== null && (rm < mLo || rm > mHi)) continue;
@@ -162,8 +179,12 @@ export function closeSampleSize(listing: Listing, close: readonly ComparableRow[
  * Whether the Worker should run `wideComparablesQuery` before calling
  * `estimatePrice` (i.e. the close sample alone is too small).
  */
-export function needsWideSample(listing: Listing, close: readonly ComparableRow[]): boolean {
-  return closeSampleSize(listing, close) < MIN_OWN_SAMPLE;
+export function needsWideSample(
+  listing: Listing,
+  close: readonly ComparableRow[],
+  minOwnSample = MIN_OWN_SAMPLE,
+): boolean {
+  return closeSampleSize(listing, close) < minOwnSample;
 }
 
 function withMarket(
@@ -185,7 +206,7 @@ function withMarket(
  * Market price (median of comparables) + profit before repair.
  *
  * 1. Close rows: year ±1, mileage ±40 % (only when both sides know it, 0 = unknown),
- *    same gearbox (only when both sides know it), Tukey IQR outliers dropped.
+ *    same gearbox / fuel / body type (only when both sides know it), Tukey IQR outliers dropped.
  *    ≥ MIN_OWN_SAMPLE → `own_median`.
  * 2. Otherwise wide rows (year ±2, mileage ignored, gearbox rule kept), IQR.
  *    ≥ MIN_WIDE_SAMPLE → `wide_median` (Worker adds `low_data`, see `isLowData`).
@@ -200,10 +221,11 @@ export function estimatePrice(
   settings: PricingSettings,
 ): PriceEstimate {
   const own = samplePrices(listing, close, CLOSE_FILTER);
-  if (own.length >= MIN_OWN_SAMPLE) return withMarket(listing, own, 'own_median', settings);
+  if (own.length >= (settings.minOwnSample ?? MIN_OWN_SAMPLE))
+    return withMarket(listing, own, 'own_median', settings);
 
   const wideSample = wide === null ? [] : samplePrices(listing, wide, WIDE_FILTER);
-  if (wideSample.length >= MIN_WIDE_SAMPLE)
+  if (wideSample.length >= (settings.minWideSample ?? MIN_WIDE_SAMPLE))
     return withMarket(listing, wideSample, 'wide_median', settings);
 
   return {

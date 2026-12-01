@@ -193,3 +193,29 @@ export function importedFromBadge(badge: string): string | null {
   const m = /^пригнан[оаи]?\s+(?:з|із|зі|из)\s+(.+)$/iu.exec(collapse(badge));
   return m?.[1] ? m[1].trim() : null;
 }
+
+const BODY_WORDS: Array<[RegExp, string]> = [
+  [/позашлях|внедорож|кросовер|кроссовер/, 'suv'],
+  [/універсал|универсал/, 'wagon'],
+  [/ліфтбек|лифтбек/, 'liftback'],
+  [/хетчбек|хэтчбек|хечбек/, 'hatchback'],
+  [/седан/, 'sedan'],
+  [/мінівен|минивэн|минивен|мікровен|микровэн/, 'minivan'],
+  [/купе/, 'coupe'],
+  [/кабріолет|кабриолет|родстер/, 'convertible'],
+  [/пікап|пикап/, 'pickup'],
+  [/фургон|вантажопас|грузопас/, 'van'],
+];
+
+/**
+ * Body type from the photo alt text, which starts with it: "<Body> <Title> в <City>".
+ * Returns a BODY_TYPES value, the raw lower-cased prefix if unknown, or null.
+ */
+export function parseBodyType(alt: string | null | undefined, title: string): string | null {
+  if (!alt) return null;
+  const idx = title ? alt.indexOf(title) : -1;
+  const prefix = (idx > 0 ? alt.slice(0, idx) : '').trim().toLowerCase();
+  if (!prefix) return null;
+  for (const [re, body] of BODY_WORDS) if (re.test(prefix)) return body;
+  return prefix;
+}

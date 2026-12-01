@@ -23,6 +23,8 @@ export const ListingSchema = z.object({
   fuel: z.string().nullable(),
   engineL: z.number().positive().nullable(),
   gearbox: z.string().nullable(),
+  /** Normalized body type (see BODY_TYPES); optional for older collectors. */
+  bodyType: z.string().nullable().optional(),
   city: z.string().nullable(),
   regionId: z.number().int().nullable(),
   description: z.string(),
@@ -51,3 +53,17 @@ export const GEARBOXES = ['manual', 'automatic', 'robot', 'cvt'] as const;
 export type Gearbox = (typeof GEARBOXES)[number];
 export const FUELS = ['petrol', 'gas_petrol', 'gas', 'diesel', 'hybrid', 'electric'] as const;
 export type Fuel = (typeof FUELS)[number];
+
+export const BODY_TYPES = [
+  'sedan',
+  'hatchback',
+  'wagon',
+  'liftback',
+  'suv',
+  'minivan',
+  'coupe',
+  'convertible',
+  'pickup',
+  'van',
+] as const;
+export type BodyType = (typeof BODY_TYPES)[number];

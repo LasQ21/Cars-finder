@@ -44,14 +44,14 @@ export function insertListingStmt(
   return db
     .prepare(
       `INSERT INTO listings (id, source, external_id, make, model, year, mileage_kkm, price_usd,
-         gearbox, fuel, region_id, seller_key, is_dealer, hidden, hide_reasons, data_json,
+         gearbox, fuel, body_type, region_id, seller_key, is_dealer, hidden, hide_reasons, data_json,
          first_seen_at, last_seen_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO NOTHING`,
     )
     .bind(
       l.id, l.source, l.externalId, l.make, l.model, l.year, l.mileageKkm, l.priceUsd,
-      l.gearbox, l.fuel, l.regionId, l.sellerKey,
+      l.gearbox, l.fuel, l.bodyType ?? null, l.regionId, l.sellerKey,
       l.isDealer === null ? null : Number(l.isDealer),
       Number(verdict.hide), JSON.stringify(verdict.hideReasons), JSON.stringify(data), ts, ts,
     );

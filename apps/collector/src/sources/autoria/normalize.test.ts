@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  parseBodyType,
   FUELS,
   GEARBOXES,
   accidentFromBadges,
@@ -188,5 +189,21 @@ describe('sellerKeyFromUserId', () => {
     expect(sellerKeyFromUserId('undefined')).toBeNull();
     expect(sellerKeyFromUserId('0')).toBeNull();
     expect(sellerKeyFromUserId(null)).toBeNull();
+  });
+});
+
+describe('parseBodyType', () => {
+  it.each([
+    ['Універсал Skoda Octavia 2016 в Хмельницькому', 'Skoda Octavia 2016', 'wagon'],
+    ['Хетчбек Ford Fiesta 2013 в Києві', 'Ford Fiesta 2013', 'hatchback'],
+    ['Позашляховик / Кросовер Jeep Compass 2016 в Києві', 'Jeep Compass 2016', 'suv'],
+    ['Седан Honda Accord 2008 в Одесі', 'Honda Accord 2008', 'sedan'],
+    ['Ліфтбек Skoda Octavia 2010 в Харкові', 'Skoda Octavia 2010', 'liftback'],
+    ['Мінівен Renault Scenic 2009 в Харкові', 'Renault Scenic 2009', 'minivan'],
+    ['Тарга Porsche 911 1990 в Києві', 'Porsche 911 1990', 'тарга'],
+    ['Ford Fiesta 2013 в Києві', 'Ford Fiesta 2013', null],
+    [null, 'Ford Fiesta 2013', null],
+  ])('%s → %s', (alt, title, expected) => {
+    expect(parseBodyType(alt, title)).toBe(expected);
   });
 });

@@ -31,6 +31,7 @@ describe('formatDeal', () => {
       [
         '<b>Hyundai Accent 2008</b>',
         '💵 $5\u00a0000 · 180 тыс. км',
+        'Бензин 1.4 · механика',
         '💰 ≈ +$900 до ремонта',
         'рынок ≈ $5\u00a0900 (34 похожих)',
         '⚠️ возможен ремонт',
@@ -46,6 +47,7 @@ describe('formatDeal', () => {
       [
         '<b>Hyundai Accent 2008</b>',
         '💵 $5\u00a0000 · 180 тис. км',
+        'Бензин 1.4 · механіка',
         '💰 ≈ +$900 до ремонту',
         'ринок ≈ $5\u00a0900 (34 схожих)',
         '⚠️ мало даних',
@@ -67,6 +69,7 @@ describe('formatDeal', () => {
       [
         '<b>Hyundai Accent 2008</b>',
         '💵 $5\u00a0000 · пробег не указан',
+        'Бензин 1.4 · механика',
         'рынок: нет оценки',
         'OLX',
       ].join('\n'),
@@ -122,6 +125,7 @@ describe('deal keyboard', () => {
     const flat = kb.inline_keyboard.flat();
     expect(flat.map((b) => b.text)).toEqual([
       '🔗 Відкрити',
+      '📊 Схожі',
       '⭐ В обране',
       '👎 Не цікаво',
       '🚫 Перекуп',
@@ -129,6 +133,7 @@ describe('deal keyboard', () => {
     expect(flat[0]).toMatchObject({
       url: 'https://auto.ria.com/uk/auto_hyundai_accent_40155329.html',
     });
+    expect(flat[1]).toMatchObject({ url: 'https://auto.ria.com/uk/car/hyundai/accent/' });
     const data = callbackData(kb);
     expect(data).toEqual(['fav:autoria:40155329', 'ni:autoria:40155329', 'rs:autoria:40155329']);
     for (const d of data) expect(byteLength(d)).toBeLessThanOrEqual(CALLBACK_DATA_MAX_BYTES);
@@ -148,13 +153,14 @@ describe('deal keyboard', () => {
     const twice = markKeyboard(once, 'rs:autoria:40155329', 'ru');
     expect(twice.inline_keyboard.flat().map((b) => b.text)).toEqual([
       '🔗 Открыть',
+      '📊 Похожие',
       '⭐ В избранном ✓',
       '👎 Не интересно',
       '🚫 Перекуп ✓',
     ]);
     expect(callbackData(twice)).toEqual(callbackData(kb));
     // Input is not mutated.
-    expect(kb.inline_keyboard.flat()[1]?.text).toBe('⭐ В избранное');
+    expect(kb.inline_keyboard.flat()[2]?.text).toBe('⭐ В избранное');
   });
 });
 
@@ -166,5 +172,16 @@ describe('helpers', () => {
     expect(truncate('abcdef', 10)).toBe('abcdef');
     expect(truncate('abcdef', 4)).toBe('abc…');
     expect(truncate('🚗🚗🚗🚗', 3)).toBe('🚗🚗…');
+  });
+});
+
+describe('specs line', () => {
+  it('shows fuel, engine, gearbox and body; raw text for unknown values', () => {
+    const deal = makeDeal();
+    deal.listing = { ...deal.listing, fuel: 'diesel', engineL: 1.5, gearbox: 'manual', bodyType: 'wagon' };
+    expect(formatDeal(deal, 'ru').caption).toContain('Дизель 1.5 · механика · универсал');
+    expect(formatDeal(deal, 'uk').caption).toContain('Дизель 1.5 · механіка · універсал');
+    deal.listing = { ...deal.listing, fuel: 'газ метан', engineL: null, gearbox: null, bodyType: undefined };
+    expect(formatDeal(deal, 'ru').caption).toContain('газ метан');
   });
 });

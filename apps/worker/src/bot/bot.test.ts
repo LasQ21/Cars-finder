@@ -150,7 +150,7 @@ describe('deal buttons', () => {
     expect(calls.map((c) => c.method)).toEqual(['answerCallbackQuery', 'editMessageReplyMarkup']);
     expect(calls[0]?.payload.text).toBe('Добавлено в избранное ⭐');
     const edited = calls[1]?.payload.reply_markup as typeof markup;
-    expect(edited.inline_keyboard[0]?.[1]?.text).toBe('⭐ В избранном ✓');
+    expect(edited.inline_keyboard.flat()[2]?.text).toBe('⭐ В избранном ✓');
   });
 
   it('ni: stores not_interested feedback', async () => {

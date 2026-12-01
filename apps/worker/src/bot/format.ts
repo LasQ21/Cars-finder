@@ -1,5 +1,5 @@
 import type { Deal, Lang } from '@cars/shared/contracts';
-import { formatUsd, t, type I18nKey } from '@cars/shared/i18n';
+import { dictionaries, formatUsd, t, type I18nKey } from '@cars/shared/i18n';
 import type { InlineKeyboardButton, InlineKeyboardMarkup } from 'grammy/types';
 import { encodeDealCallback, parseCallbackData, type DealAction } from './callbacks';
 
@@ -60,16 +60,29 @@ const DEAL_ACTION_KEYS: Record<DealAction, { idle: I18nKey; done: I18nKey }> = {
  * [👎 Not interested] [🚫 Reseller]
  * Callback buttons whose data would exceed 64 bytes are omitted.
  */
+/** Public AUTO.RIA page with all listings of the same make/model (for a quick price check). */
+export function similarUrl(listing: { source?: string; make?: string; model?: string }): string | null {
+  if (listing.source !== 'autoria' || !listing.make || !listing.model) return null;
+  const slug = /^[a-z0-9-]+$/;
+  if (!slug.test(listing.make) || !slug.test(listing.model)) return null;
+  return `https://auto.ria.com/uk/car/${listing.make}/${listing.model}/`;
+}
+
 export function buildDealKeyboard(
-  listing: { id: string; url: string },
+  listing: { id: string; url: string; source?: string; make?: string; model?: string },
   lang: Lang,
 ): InlineKeyboardMarkup {
   const cb = (action: DealAction): InlineKeyboardButton[] => {
     const data = encodeDealCallback(action, listing.id);
     return data ? [{ text: t(lang, DEAL_ACTION_KEYS[action].idle), callback_data: data }] : [];
   };
+  const similar = similarUrl(listing);
   const rows: InlineKeyboardButton[][] = [
-    [{ text: t(lang, 'deal.btn.open'), url: listing.url }, ...cb('fav')],
+    [
+      { text: t(lang, 'deal.btn.open'), url: listing.url },
+      ...(similar ? [{ text: t(lang, 'deal.btn.similar'), url: similar }] : []),
+    ],
+    [...cb('fav')],
     [...cb('ni'), ...cb('rs')],
   ];
   return { inline_keyboard: rows.filter((r) => r.length > 0) };
@@ -102,6 +115,25 @@ function profitLine(profit: number, lang: Lang): string {
     : t(lang, 'deal.lossBeforeRepair', { amount: formatUsd(-profit) });
 }
 
+/** Known normalized value → translated label; unknown raw site text is shown as is. */
+function label(lang: Lang, prefix: string, value: string | null | undefined): string | null {
+  if (!value) return null;
+  const key = `${prefix}.${value}`;
+  return key in dictionaries[lang] ? t(lang, key as I18nKey) : value;
+}
+
+/** "Дизель 1.5 · механика · универсал" */
+function specsLine(listing: Deal['listing'], lang: Lang): string | null {
+  const fuel = label(lang, 'deal.fuel', listing.fuel);
+  const engine = listing.engineL ? listing.engineL.toFixed(1) : null;
+  const parts = [
+    [fuel, engine].filter(Boolean).join(' ') || null,
+    label(lang, 'deal.gearbox', listing.gearbox),
+    label(lang, 'deal.body', listing.bodyType),
+  ].filter((p): p is string => !!p);
+  return parts.length ? parts.join(' · ') : null;
+}
+
 function buildCaption(deal: Deal, lang: Lang, titleMax: number): string {
   const { listing, verdict, price } = deal;
   const lines: string[] = [];
@@ -115,6 +147,9 @@ function buildCaption(deal: Deal, lang: Lang, titleMax: number): string {
   lines.push(
     escapeHtml(`${t(lang, 'deal.price', { amount: formatUsd(listing.priceUsd) })} · ${mileage}`),
   );
+
+  const specs = specsLine(listing, lang);
+  if (specs) lines.push(escapeHtml(specs));
 
   if (price.profitBeforeRepairUsd !== null) {
     lines.push(escapeHtml(profitLine(price.profitBeforeRepairUsd, lang)));

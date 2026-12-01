@@ -52,7 +52,8 @@ function row(priceUsd: number, over: Partial<ComparableRow> = {}): ComparableRow
 const rows = (prices: number[], over: Partial<ComparableRow> = {}) =>
   prices.map((p) => row(p, over));
 
-const settings = { baseCostsUsd: 150 };
+// Legacy thresholds keep these fixtures small; defaults are tested separately.
+const settings = { baseCostsUsd: 150, minOwnSample: 5, minWideSample: 3 };
 
 describe('comparablesQuery / wideComparablesQuery', () => {
   it('builds a parameterized close query (year ±1, 45-day cutoff, excludes itself)', () => {
@@ -77,7 +78,7 @@ describe('comparablesQuery / wideComparablesQuery', () => {
   it('aliases columns to ComparableRow fields', () => {
     const { sql } = comparablesQuery(listing());
     expect(sql).toMatch(
-      /SELECT id, year, mileage_kkm AS mileageKkm, gearbox, price_usd AS priceUsd FROM listings/,
+      /SELECT id, year, mileage_kkm AS mileageKkm, gearbox, fuel, body_type AS bodyType, price_usd AS priceUsd FROM listings/,
     );
   });
 
@@ -145,6 +146,7 @@ describe('estimatePrice — own median', () => {
 
   it('rounds profit when base costs are fractional', () => {
     const e = estimatePrice(listing(), rows([5000, 5000, 5000, 5000, 5000]), null, {
+      ...settings,
       baseCostsUsd: 150.6,
     });
     expect(e.profitBeforeRepairUsd).toBe(849);
@@ -274,8 +276,8 @@ describe('estimatePrice — fallback chain', () => {
   const fewClose = rows([5000, 5200]);
 
   it('needsWideSample is true when close sample < 5', () => {
-    expect(needsWideSample(listing(), fewClose)).toBe(true);
-    expect(needsWideSample(listing(), rows([5000, 5000, 5000, 5000, 5000]))).toBe(false);
+    expect(needsWideSample(listing(), fewClose, 5)).toBe(true);
+    expect(needsWideSample(listing(), rows([5000, 5000, 5000, 5000, 5000]), 5)).toBe(false);
   });
 
   it('close < 5 and wide not provided → none', () => {
@@ -343,5 +345,34 @@ describe('estimatePrice — fallback chain', () => {
       method: 'none',
       profitBeforeRepairUsd: null,
     });
+  });
+});
+
+describe('fuel, body type and default thresholds', () => {
+  const base = { baseCostsUsd: 150 };
+
+  it('needs 8 close comparables by default, else falls back to 5 wide', () => {
+    expect(estimatePrice(listing(), rows([5000, 5000, 5000, 5000, 5000, 5000, 5000]), null, base).method).toBe('none');
+    expect(estimatePrice(listing(), rows([5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000]), null, base).method).toBe('own_median');
+    expect(estimatePrice(listing(), rows([5000, 5000]), rows([5000, 5000, 5000, 5000]), base).method).toBe('none');
+    expect(estimatePrice(listing(), rows([5000, 5000]), rows([5000, 5000, 5000, 5000, 5000]), base).method).toBe('wide_median');
+  });
+
+  it('compares diesel only with diesel and wagons only with wagons', () => {
+    const l = listing({ fuel: 'diesel', bodyType: 'wagon' });
+    const close = [
+      ...rows([9000, 9100, 9200, 9300, 9400], { fuel: 'diesel', bodyType: 'wagon' }),
+      ...rows([7000, 7000, 7000], { fuel: 'petrol', bodyType: 'wagon' }),
+      ...rows([7500, 7500], { fuel: 'diesel', bodyType: 'hatchback' }),
+    ];
+    const e = estimatePrice(l, close, null, settings);
+    expect(e.sampleSize).toBe(5);
+    expect(e.marketPriceUsd).toBe(9200);
+  });
+
+  it('keeps rows whose fuel or body is unknown', () => {
+    const l = listing({ fuel: 'diesel', bodyType: 'wagon' });
+    const close = rows([9000, 9100, 9200, 9300, 9400], { fuel: null, bodyType: undefined });
+    expect(estimatePrice(l, close, null, settings).sampleSize).toBe(5);
   });
 });

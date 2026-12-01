@@ -148,7 +148,18 @@ async function storeBackfill(db: D1Database, batch: IngestBatch, now: Date): Pro
   const seen = new Set<string>();
   const stmts: D1PreparedStatement[] = [];
   for (const { listing, textVerdict } of batch.listings) {
-    if (existing.has(listing.id) || seen.has(listing.id)) continue;
+    if (seen.has(listing.id)) continue;
+    if (existing.has(listing.id)) {
+      // Fill fields added after the row was stored (body type, migration 0003).
+      if (listing.bodyType) {
+        stmts.push(
+          db
+            .prepare('UPDATE listings SET body_type = ? WHERE id = ? AND body_type IS NULL')
+            .bind(listing.bodyType, listing.id),
+        );
+      }
+      continue;
+    }
     seen.add(listing.id);
     const verdict = mergeVerdicts(
       textVerdict,

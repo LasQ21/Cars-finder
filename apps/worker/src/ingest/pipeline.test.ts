@@ -38,9 +38,9 @@ function recorder(outcome: SendOutcome = 'ok') {
   return { sent, notifier };
 }
 
-/** Six comparable Accents around $6000 to establish a market price. */
+/** Eight comparable Accents around $6000 to establish a market price. */
 async function seedMarket() {
-  const prices = [5800, 5900, 6000, 6000, 6100, 6200];
+  const prices = [5650, 5750, 5850, 5950, 6050, 6150, 6250, 6350];
   const market = prices.map((p) => makeListing({ priceUsd: p, fetchedAt: now.toISOString() }));
   const { notifier } = recorder();
   await (await processBatch(db, batch(market), notifier, now)).notifications;
@@ -164,5 +164,16 @@ describe('backfill mode', () => {
     await live.notifications;
     expect(sent).toHaveLength(1);
     expect(sent[0]!.deal.price.marketPriceUsd).toBe(6000);
+  });
+});
+
+describe('backfill refresh', () => {
+  it('fills a missing body type on already stored listings', async () => {
+    const { notifier } = recorder();
+    const l = makeListing({ fetchedAt: now.toISOString() });
+    await processBatch(db, { ...batch([l]), mode: 'backfill' }, notifier, now);
+    await processBatch(db, { ...batch([{ ...l, bodyType: 'wagon' }]), mode: 'backfill' }, notifier, now);
+    const row = await db.prepare('SELECT body_type FROM listings WHERE id = ?').bind(l.id).first();
+    expect(row).toEqual({ body_type: 'wagon' });
   });
 });

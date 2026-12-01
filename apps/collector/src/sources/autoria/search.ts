@@ -12,6 +12,7 @@ import {
   parsePhotoSlug,
   parseRelativeTime,
   parseYear,
+  parseBodyType,
 } from './normalize';
 import { dig, elementTexts, extractPinia, isObject, str } from './pinia';
 
@@ -171,6 +172,7 @@ export function cardToListing(data: unknown, fetchedAt: Date, regionId: number |
     fuel,
     engineL,
     gearbox: parseGearbox(info.gearbox),
+    bodyType: parseBodyType(photoAlt(data.photos), title),
     city: info.city,
     regionId,
     description: str(dig(data, 'description', 'content'))?.trim() ?? '',
@@ -230,4 +232,9 @@ function photoUrls(photos: unknown): string[] {
     if (u && /^https:\/\//.test(u) && !out.includes(u)) out.push(u);
   }
   return out;
+}
+
+/** Alt text of the first photo: "Універсал Skoda Octavia 2016 в Хмельницькому". */
+function photoAlt(photos: unknown): string | null {
+  return Array.isArray(photos) ? str(dig(photos[0], 'alt')) : null;
 }

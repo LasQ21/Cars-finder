@@ -42,6 +42,7 @@ describe('parseSearchPage (autoria-search.html)', () => {
       fuel: 'diesel',
       engineL: 1.5,
       gearbox: 'manual',
+      bodyType: 'hatchback',
       city: 'Київ',
       regionId: 7,
       description: expect.stringContaining('майданчикам та авто- бізнесменам прохання не турбувати'),
