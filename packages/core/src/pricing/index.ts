@@ -41,6 +41,8 @@ export const COMPARABLES_MAX_AGE_DAYS = 45;
 export const COMPARABLES_LIMIT = 200;
 /** Comparable mileage must lie within ±40 % of the listing's mileage. */
 export const MILEAGE_TOLERANCE = 0.4;
+/** Looser mileage band for the wide (year ±2) fallback sample. */
+export const WIDE_MILEAGE_TOLERANCE = 0.6;
 /** Minimum close comparables (after outlier removal) for `own_median`. */
 export const MIN_OWN_SAMPLE = 8;
 /** Minimum wide comparables (after outlier removal) for `wide_median`. */
@@ -137,14 +139,15 @@ function knownMileage(m: number | null): number | null {
 interface SampleFilter {
   yearDelta: number;
   useMileage: boolean;
+  mileageTolerance: number;
 }
 
 /** Prices of rows that pass the comparability rules, sorted ascending, outliers removed. */
 function samplePrices(listing: Listing, rows: readonly ComparableRow[], f: SampleFilter): number[] {
   const gb = normGearbox(listing.gearbox);
   const m = f.useMileage ? knownMileage(listing.mileageKkm) : null;
-  const mLo = m === null ? 0 : m * (1 - MILEAGE_TOLERANCE);
-  const mHi = m === null ? 0 : m * (1 + MILEAGE_TOLERANCE);
+  const mLo = m === null ? 0 : m * (1 - f.mileageTolerance);
+  const mHi = m === null ? 0 : m * (1 + f.mileageTolerance);
 
   const prices: number[] = [];
   for (const r of rows) {
@@ -167,8 +170,17 @@ function samplePrices(listing: Listing, rows: readonly ComparableRow[], f: Sampl
   return withoutOutliersSorted(sortedCopy(prices));
 }
 
-const CLOSE_FILTER: SampleFilter = { yearDelta: CLOSE_YEAR_DELTA, useMileage: true };
-const WIDE_FILTER: SampleFilter = { yearDelta: WIDE_YEAR_DELTA, useMileage: false };
+const CLOSE_FILTER: SampleFilter = {
+  yearDelta: CLOSE_YEAR_DELTA,
+  useMileage: true,
+  mileageTolerance: MILEAGE_TOLERANCE,
+};
+// A 423k-km car must not be priced against 150k-km ones even in the fallback.
+const WIDE_FILTER: SampleFilter = {
+  yearDelta: WIDE_YEAR_DELTA,
+  useMileage: true,
+  mileageTolerance: WIDE_MILEAGE_TOLERANCE,
+};
 
 /** Number of usable close comparables (after all filters and outlier removal). */
 export function closeSampleSize(listing: Listing, close: readonly ComparableRow[]): number {

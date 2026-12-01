@@ -293,8 +293,8 @@ describe('estimatePrice — fallback chain', () => {
 
   it('close < 5, wide ≥ 3 → wide_median, low data', () => {
     const wide = [
-      row(4600, { year: 2008, mileageKkm: 350 }),
-      row(5000, { year: 2012, mileageKkm: 50 }),
+      row(4600, { year: 2008, mileageKkm: 300 }),
+      row(5000, { year: 2012, mileageKkm: 100 }),
       row(5400, { year: 2010 }),
     ];
     const e = estimatePrice(listing(), fewClose, wide, settings);
@@ -374,5 +374,19 @@ describe('fuel, body type and default thresholds', () => {
     const l = listing({ fuel: 'diesel', bodyType: 'wagon' });
     const close = rows([9000, 9100, 9200, 9300, 9400], { fuel: null, bodyType: undefined });
     expect(estimatePrice(l, close, null, settings).sampleSize).toBe(5);
+  });
+});
+
+describe('wide sample mileage', () => {
+  it('excludes far-off mileage in the fallback too (±60 %)', () => {
+    const l = listing({ mileageKkm: 420 });
+    const wide = [
+      ...rows([2000, 2050, 2100, 2150, 2200], { mileageKkm: 400 }),
+      ...rows([2800, 2900, 3000], { mileageKkm: 150 }),
+    ];
+    const e = estimatePrice(l, [], wide, { baseCostsUsd: 150 });
+    expect(e.method).toBe('wide_median');
+    expect(e.marketPriceUsd).toBe(2100);
+    expect(e.sampleSize).toBe(5);
   });
 });
