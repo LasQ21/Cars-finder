@@ -51,6 +51,8 @@ export interface CycleResult {
   offline: boolean;
   /** Site markup changed (ParseError on the search page). */
   parseFailed: boolean;
+  /** Cards dropped by the parser this cycle (not cleared through customs, non-USD, ...). */
+  skippedCount: number;
   newCount: number;
   pagesFetched: number;
 }
@@ -72,6 +74,7 @@ export async function runCycle<D extends SourceDetails>(
   let blocked: BlockedError | null = null;
   let offline = false;
   let parseFailed = false;
+  let skippedCount = 0;
 
   // 1. Search pages.
   const observed: Listing[] = [];
@@ -88,18 +91,30 @@ export async function runCycle<D extends SourceDetails>(
     }
     stats.pagesFetched++;
     let pageListings: Listing[];
+    let catchUpBasis: Listing[];
     try {
       const r = deps.source.parseSearchPage(html, deps.now());
       pageListings = r.listings;
+      catchUpBasis = r.catchUpBasis ?? r.listings;
       stats.parsedCards += r.listings.length;
-      if (r.skipped.length) log.warn('cards skipped', { page, skipped: r.skipped.slice(0, 5) });
+      skippedCount += r.skipped.length;
+      // Policy skips (e.g. not cleared through customs) are routine; anything else may be a markup change.
+      const unexpected = r.skipped.filter((x) => !x.expected);
+      if (unexpected.length) log.warn('cards skipped', { page, skipped: unexpected.slice(0, 5) });
+      if (r.skipped.length > unexpected.length)
+        log.debug('cards skipped by policy', { page, skipped: r.skipped.filter((x) => x.expected).slice(0, 10) });
     } catch (e) {
       parseFailed = true;
       stats.parseErrors = (stats.parseErrors ?? 0) + 1;
       log.error('search page parse failed - site markup changed?', { page, error: (e as Error).message });
       break;
     }
-    const goDeeper = shouldFetchNextPage({ pageListings, state, pageIndex: page, maxPages: cfg.maxPages });
+    const goDeeper = shouldFetchNextPage({
+      pageListings: catchUpBasis,
+      state,
+      pageIndex: page,
+      maxPages: cfg.maxPages,
+    });
     observed.push(...pageListings);
     if (!goDeeper) break;
     log.info('catch-up: every card on the page is new, fetching the next page', { page: page + 1 });
@@ -123,8 +138,16 @@ export async function runCycle<D extends SourceDetails>(
     if (changed || cfg.resendSeen === 'all') ready.push(withCachedDetails(l, entry));
     markSeen(state, l, nowIso, false);
   }
-  // Page order is newest first; keep it in the queue.
-  state.pending = [...fresh.map((listing) => ({ listing, observedAt: nowIso, attempts: 0 })), ...state.pending];
+  if (deps.source.needsDetails === false) {
+    // The search card is complete (OLX): send new listings right away.
+    for (const l of fresh) {
+      ready.push(l);
+      markSeen(state, l, nowIso, true);
+    }
+  } else {
+    // Page order is newest first; keep it in the queue.
+    state.pending = [...fresh.map((listing) => ({ listing, observedAt: nowIso, attempts: 0 })), ...state.pending];
+  }
 
   // 3. Listing pages for pending ids.
   let budget = blocked ? 0 : cfg.detailsPerCycle;
@@ -188,6 +211,7 @@ export async function runCycle<D extends SourceDetails>(
     blocked,
     offline,
     parseFailed,
+    skippedCount,
     newCount: fresh.length,
     pagesFetched: stats.pagesFetched,
   };

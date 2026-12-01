@@ -1,7 +1,12 @@
 import fs from 'node:fs';
+import type { Source } from '@cars/shared/contracts';
 import { DEFAULT_USER_AGENT } from './http';
 import type { LogLevel } from './log';
 import { KHARKIV_STATE_ID } from './sources/autoria/url';
+import { isOlxSearchUrl } from './sources/olx/url';
+
+/** Every marketplace the collector knows, in polling order. */
+export const ALL_SOURCES: readonly Source[] = ['autoria', 'olx'];
 
 export interface Config {
   ingestUrl: string;
@@ -26,6 +31,10 @@ export interface Config {
   priceToUsd: number;
   /** Optional full search URL copied from the browser (its `page` param is replaced). */
   searchUrl: string | null;
+  /** Enabled marketplaces, polled in this order every cycle (SOURCES=autoria,olx). */
+  sources: Source[];
+  /** Optional OLX search URL copied from the browser (its `page` param is replaced). */
+  olxSearchUrl: string | null;
   userAgent: string;
   customStopWords: string[];
 }
@@ -76,6 +85,12 @@ export function loadConfig(env: Env): Config {
   if (searchUrl && !/^https:\/\/auto\.ria\.com\/(uk\/|ru\/)?search\/\?/.test(searchUrl))
     problems.push('AUTORIA_SEARCH_URL must be a public https://auto.ria.com/uk/search/?... URL');
 
+  const olxSearchUrl = get('OLX_SEARCH_URL') ?? null;
+  if (olxSearchUrl && !isOlxSearchUrl(olxSearchUrl))
+    problems.push('OLX_SEARCH_URL must be a public https://www.olx.ua/uk/transport/legkovye-avtomobili/... URL');
+
+  const sources = parseSources(get('SOURCES'), problems);
+
   const logDir = get('LOG_DIR');
 
   const cfg: Config = {
@@ -98,6 +113,8 @@ export function loadConfig(env: Env): Config {
     regionId: int('AUTORIA_STATE_ID', KHARKIV_STATE_ID, 1, 100),
     priceToUsd: int('PRICE_TO_USD', 12000, 500, 1_000_000),
     searchUrl,
+    sources,
+    olxSearchUrl,
     userAgent: get('USER_AGENT') ?? DEFAULT_USER_AGENT,
     customStopWords: (get('CUSTOM_STOP_WORDS') ?? '')
       .split(',')
@@ -107,6 +124,20 @@ export function loadConfig(env: Env): Config {
 
   if (problems.length) throw new ConfigError(`Invalid configuration:\n  - ${problems.join('\n  - ')}`);
   return cfg;
+}
+
+/** `SOURCES=autoria,olx` -> ['autoria', 'olx'] in canonical order; default: all. */
+export function parseSources(raw: string | undefined, problems: string[]): Source[] {
+  if (raw === undefined) return [...ALL_SOURCES];
+  const wanted = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const unknown = wanted.filter((s) => !(ALL_SOURCES as readonly string[]).includes(s));
+  if (unknown.length) problems.push(`SOURCES: unknown source(s) ${unknown.join(', ')} (allowed: ${ALL_SOURCES.join(', ')})`);
+  const out = ALL_SOURCES.filter((s) => wanted.includes(s));
+  if (out.length === 0 && unknown.length === 0) problems.push('SOURCES must list at least one source');
+  return out;
 }
 
 /**

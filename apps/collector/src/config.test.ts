@@ -20,7 +20,24 @@ describe('loadConfig', () => {
       resendSeen: 'changed',
       searchUrl: null,
       customStopWords: [],
+      sources: ['autoria', 'olx'],
+      olxSearchUrl: null,
     });
+  });
+
+  it('SOURCES selects marketplaces (canonical order, OLX can be disabled)', () => {
+    expect(loadConfig({ ...base, SOURCES: 'autoria' }).sources).toEqual(['autoria']);
+    expect(loadConfig({ ...base, SOURCES: 'olx' }).sources).toEqual(['olx']);
+    expect(loadConfig({ ...base, SOURCES: ' OLX , autoria ' }).sources).toEqual(['autoria', 'olx']);
+    expect(loadConfig({ ...base, SOURCES: '' }).sources).toEqual(['autoria', 'olx']); // empty = default
+    expect(() => loadConfig({ ...base, SOURCES: 'autoria,rst' })).toThrow(/SOURCES.*rst/);
+    expect(() => loadConfig({ ...base, SOURCES: ',' })).toThrow(/SOURCES/);
+  });
+
+  it('OLX_SEARCH_URL must be a public OLX passenger-car search', () => {
+    const url = 'https://www.olx.ua/uk/transport/legkovye-avtomobili/kha/?currency=USD';
+    expect(loadConfig({ ...base, OLX_SEARCH_URL: url }).olxSearchUrl).toBe(url);
+    expect(() => loadConfig({ ...base, OLX_SEARCH_URL: 'https://www.olx.ua/api/v1/offers/' })).toThrow(/OLX_SEARCH_URL/);
   });
 
   it('parses overrides', () => {
