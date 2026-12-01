@@ -12,6 +12,11 @@ export const IngestBatchSchema = z.object({
   sentAt: z.string().datetime({ offset: true }),
   source: SourceSchema,
   /**
+   * `backfill`: one-off bootstrap of the price base. The Worker only stores the
+   * listings (for market medians): no pricing, no notifications, no heartbeat.
+   */
+  mode: z.enum(['live', 'backfill']).optional(),
+  /**
    * New listings plus already-seen ones whose price changed. Fields the collector
    * could not fetch are null; the Worker never overwrites stored values with null.
    */

@@ -64,6 +64,7 @@ export async function processBatch(
   notifier: Notifier,
   now: Date,
 ): Promise<IngestOutcome> {
+  if (batch.mode === 'backfill') return storeBackfill(db, batch, now);
   await recordHeartbeat(db, batch.collectorId, batch.stats, now);
   const items = batch.listings;
   if (items.length === 0) {
@@ -139,4 +140,22 @@ export async function processBatch(
   })();
 
   return { accepted: items.length, newIds: fresh.map((i) => i.listing.id), notifications };
+}
+
+/** Bootstrap mode: store unseen listings as market comparables, nothing else. */
+async function storeBackfill(db: D1Database, batch: IngestBatch, now: Date): Promise<IngestOutcome> {
+  const existing = await existingPrices(db, batch.listings.map((i) => i.listing.id));
+  const seen = new Set<string>();
+  const stmts: D1PreparedStatement[] = [];
+  for (const { listing, textVerdict } of batch.listings) {
+    if (existing.has(listing.id) || seen.has(listing.id)) continue;
+    seen.add(listing.id);
+    const verdict = mergeVerdicts(
+      textVerdict,
+      sellerVerdict(listing, { sellerListings60d: 0, blockedSellers: new Set() }),
+    );
+    stmts.push(insertListingStmt(db, listing, verdict, null, now));
+  }
+  if (stmts.length) await db.batch(stmts);
+  return { accepted: batch.listings.length, newIds: [...seen], notifications: Promise.resolve() };
 }

@@ -19,10 +19,13 @@ export const ORDER_BY_DATE_ADDED = 7;
 export const PAGE_SIZE = 20;
 
 export interface AutoriaSearchQuery {
-  stateId: number;
+  /** Oblast id; null = all of Ukraine. */
+  stateId: number | null;
   priceToUsd: number;
   /** 0-based. */
   page: number;
+  /** Cards per page; the site offers 10/20/30/50/100. */
+  pageSize?: number;
 }
 
 export function buildSearchUrl(q: AutoriaSearchQuery): string {
@@ -33,10 +36,10 @@ export function buildSearchUrl(q: AutoriaSearchQuery): string {
     ['price[2]', q.priceToUsd],
     ['abroad', 0],
     ['customs_cleared', 1],
-    ['state[0]', q.stateId],
+    ...(q.stateId === null ? [] : ([['state[0]', q.stateId]] as Array<[string, number]>)),
     ['order', ORDER_BY_DATE_ADDED],
     ['page', q.page],
-    ['limit', PAGE_SIZE],
+    ['limit', q.pageSize ?? PAGE_SIZE],
   ];
   const qs = params.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
   return `${AUTORIA_ORIGIN}/uk/search/?${qs}`;

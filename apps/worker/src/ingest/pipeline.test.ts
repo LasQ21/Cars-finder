@@ -145,3 +145,24 @@ describe('processBatch robustness', () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe('backfill mode', () => {
+  it('stores listings as comparables without heartbeat, pricing or notifications', async () => {
+    await ensureUser(db, 42);
+    const { sent, notifier } = recorder();
+    const b = { ...batch([makeListing({ priceUsd: 1000, fetchedAt: now.toISOString() })]), mode: 'backfill' as const, collectorId: 'bootstrap' };
+    const out = await processBatch(db, b, notifier, now);
+    await out.notifications;
+    expect(out.newIds).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM collector_heartbeat').first()).toEqual({ n: 0 });
+    expect(await db.prepare('SELECT COUNT(*) AS n FROM deals').first()).toEqual({ n: 0 });
+
+    // Backfilled listings now serve as the market for a live listing.
+    await processBatch(db, { ...batch([1, 2, 3, 4, 5].map(() => makeListing({ priceUsd: 6000, fetchedAt: now.toISOString() }))), mode: 'backfill' }, notifier, now);
+    const live = await processBatch(db, batch([makeListing({ priceUsd: 4500, fetchedAt: now.toISOString() })]), notifier, now);
+    await live.notifications;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.deal.price.marketPriceUsd).toBe(6000);
+  });
+});
