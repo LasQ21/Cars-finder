@@ -82,3 +82,16 @@ export type MarketQuery = z.infer<typeof MarketQuerySchema>;
 /** GET /api/favorites */
 export const FavoritesResponseSchema = z.array(FavoriteDtoSchema);
 export type FavoritesResponse = z.infer<typeof FavoritesResponseSchema>;
+
+/**
+ * GET /api/catalog: makes/models seen in the listings base recently, most listed
+ * first. Keys are the same slugs as Listing.make / Listing.model.
+ */
+export const CatalogResponseSchema = z.array(
+  z.object({
+    make: z.string(),
+    count: z.number().int().nonnegative(),
+    models: z.array(z.object({ model: z.string(), count: z.number().int().nonnegative() })),
+  }),
+);
+export type CatalogResponse = z.infer<typeof CatalogResponseSchema>;

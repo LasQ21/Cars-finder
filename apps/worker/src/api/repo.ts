@@ -1,4 +1,5 @@
 import type {
+  CatalogResponse,
   DealDto,
   FavoriteDto,
   FavoriteStatus,
@@ -12,6 +13,31 @@ import type {
 import { SearchParamsSchema } from '@cars/shared/contracts';
 import type { StoredListingData } from '../db/listings';
 import { DAY_MS } from '../db/time';
+
+const CATALOG_DAYS = 90;
+
+export interface CatalogRow {
+  make: string;
+  model: string;
+  n: number;
+}
+
+/** Groups (make, model, count) rows; makes and models sorted by count, then name. */
+export function buildCatalog(rows: readonly CatalogRow[]): CatalogResponse {
+  const byMake = new Map<string, { count: number; models: { model: string; count: number }[] }>();
+  for (const r of rows) {
+    if (!r.make || !r.model) continue;
+    const m = byMake.get(r.make) ?? { count: 0, models: [] };
+    m.count += r.n;
+    m.models.push({ model: r.model, count: r.n });
+    byMake.set(r.make, m);
+  }
+  const byCount = <T extends { count: number }>(key: (x: T) => string) => (a: T, b: T) =>
+    b.count - a.count || (key(a) < key(b) ? -1 : 1);
+  return [...byMake.entries()]
+    .map(([make, m]) => ({ make, count: m.count, models: m.models.sort(byCount((x) => x.model)) }))
+    .sort(byCount((x) => x.make));
+}
 
 interface DealRow {
   data_json: string;
@@ -158,6 +184,19 @@ export class ApiRepo {
         .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([week, ps]) => ({ week, medianUsd: median(ps)! })),
     };
+  }
+
+  /** Makes/models listed during the last 90 days (any source, hidden ones too). */
+  async catalog(): Promise<CatalogResponse> {
+    const since = new Date(this.now().getTime() - CATALOG_DAYS * DAY_MS).toISOString();
+    const rows = await this.db
+      .prepare(
+        `SELECT make, model, COUNT(*) AS n FROM listings
+         WHERE last_seen_at >= ? GROUP BY make, model`,
+      )
+      .bind(since)
+      .all<CatalogRow>();
+    return buildCatalog(rows.results);
   }
 
   async searches(): Promise<SearchParams[]> {

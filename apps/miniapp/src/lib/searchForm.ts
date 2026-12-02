@@ -6,7 +6,8 @@ import type { SearchInput } from '../api/client';
 export const YEAR_MIN = 1995;
 export const YEAR_MAX = new Date().getFullYear();
 export const PRICE_MIN = 500;
-export const PRICE_MAX = 15000;
+/** The collector only fetches listings up to $12k (PRICE_TO_USD). */
+export const PRICE_MAX = 12000;
 export const PRICE_STEP = 250;
 export const MILEAGE_MIN = 50;
 export const MILEAGE_MAX = 400;
@@ -30,6 +31,8 @@ export interface SearchDraft {
   minProfitUsd: number;
 }
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 export function draftFromSearch(s: SearchParams | null, defaultMinProfit: number): SearchDraft {
   return {
     name: s?.name ?? '',
@@ -37,8 +40,8 @@ export function draftFromSearch(s: SearchParams | null, defaultMinProfit: number
     makes: s?.makes.map((m) => ({ make: m.make, models: [...m.models] })) ?? [],
     yearFrom: s?.yearFrom ?? YEAR_MIN,
     yearTo: s?.yearTo ?? YEAR_MAX,
-    priceFrom: s?.priceFrom ?? PRICE_MIN,
-    priceTo: s?.priceTo ?? PRICE_MAX,
+    priceFrom: clamp(s?.priceFrom ?? PRICE_MIN, PRICE_MIN, PRICE_MAX),
+    priceTo: clamp(s?.priceTo ?? PRICE_MAX, PRICE_MIN, PRICE_MAX),
     mileageTo: s?.mileageToKkm ?? MILEAGE_MAX,
     gearbox: s?.gearbox ?? [],
     fuel: s?.fuel ?? [],

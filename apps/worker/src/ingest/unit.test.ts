@@ -32,6 +32,21 @@ describe('matching', () => {
     expect(matchesSearch(l, search({ mileageToKkm: 150 }))).toBe(false);
     expect(matchesSearch(l, search({ enabled: false }))).toBe(false);
   });
+  it('keeps an existing "Accent" search working and matches model generations', () => {
+    const accent = search({ makes: [{ make: 'hyundai', models: ['accent'] }], minProfitUsd: 800 });
+    expect(matchesSearch(l, accent)).toBe(true);
+    expect(shouldNotify(l, price(900), settings, [accent])).toBe(true);
+    expect(matchesSearch(makeListing({ make: 'hyundai', model: 'getz' }), accent)).toBe(false);
+
+    const passat = search({ makes: [{ make: 'volkswagen', models: ['passat'] }] });
+    const vw = (model: string) => makeListing({ make: 'volkswagen', model, year: 2008, priceUsd: 5000, mileageKkm: 180 });
+    expect(matchesSearch(vw('passat-b6'), passat)).toBe(true);
+    expect(matchesSearch(vw('passat'), passat)).toBe(true);
+    expect(matchesSearch(vw('cc-passat-cc'), passat)).toBe(false);
+    expect(matchesSearch(vw('passatx'), passat)).toBe(false);
+    // An exact generation stays exact.
+    expect(matchesSearch(vw('passat-b5'), search({ makes: [{ make: 'volkswagen', models: ['passat-b6'] }] }))).toBe(false);
+  });
   it('uses the global threshold without searches and per-search thresholds otherwise', () => {
     expect(shouldNotify(l, price(800), settings, [])).toBe(true);
     expect(shouldNotify(l, price(799), settings, [])).toBe(false);

@@ -1,12 +1,20 @@
 import type { Listing, PriceEstimate, SearchParams, UserSettings } from '@cars/shared/contracts';
 
+/**
+ * A saved model key matches the listing's model itself and every generation
+ * AUTO.RIA splits it into: "passat" matches "passat-b5", "passat-b6", ...
+ */
+export function modelMatches(saved: string, actual: string): boolean {
+  return actual === saved || actual.startsWith(`${saved}-`);
+}
+
 /** Does a listing satisfy a saved search's hard filters (ignores profit)? */
 export function matchesSearch(l: Listing, s: SearchParams): boolean {
   if (!s.enabled) return false;
   if (s.makes.length > 0) {
     const m = s.makes.find((x) => x.make === l.make);
     if (!m) return false;
-    if (m.models.length > 0 && !m.models.includes(l.model)) return false;
+    if (m.models.length > 0 && !m.models.some((x) => modelMatches(x, l.model))) return false;
   }
   if (s.yearFrom !== undefined && l.year < s.yearFrom) return false;
   if (s.yearTo !== undefined && l.year > s.yearTo) return false;

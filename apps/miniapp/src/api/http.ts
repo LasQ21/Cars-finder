@@ -1,10 +1,12 @@
 import {
+  CatalogResponseSchema,
   DealDtoSchema,
   DealsResponseSchema,
   FavoriteDtoSchema,
   MarketResponseSchema,
   SearchParamsSchema,
   UserSettingsSchema,
+  type CatalogResponse,
   type DealDto,
   type DealsQuery,
   type DealsResponse,
@@ -62,6 +64,10 @@ export class HttpApiClient implements ApiClient {
       year: String(query.year),
     });
     return this.request(MarketResponseSchema, 'GET', `/api/market?${params.toString()}`);
+  }
+
+  getCatalog(): Promise<CatalogResponse> {
+    return this.request(CatalogResponseSchema, 'GET', '/api/catalog');
   }
 
   listSearches(): Promise<SearchParams[]> {

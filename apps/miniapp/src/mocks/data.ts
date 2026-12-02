@@ -1,5 +1,6 @@
 import {
   DEFAULT_SETTINGS,
+  type CatalogResponse,
   type DealDto,
   type FavoriteDto,
   type FlagReason,
@@ -372,4 +373,35 @@ export function mockMarket(medianUsd: number | null, sampleSize: number): Market
       medianUsd: medianUsd + d,
     })),
   };
+}
+
+/** Catalog as the Worker would build it: mock deals plus a few makes outside the hand-picked list. */
+export function createMockCatalog(deals: readonly DealDto[]): CatalogResponse {
+  const counts = new Map<string, Map<string, number>>();
+  const bump = (make: string, model: string, n: number) => {
+    const m = counts.get(make) ?? new Map<string, number>();
+    m.set(model, (m.get(model) ?? 0) + n);
+    counts.set(make, m);
+  };
+  for (const d of deals) bump(d.listing.make, d.listing.model, 1);
+  bump('vaz-lada', '2107', 40);
+  bump('vaz-lada', '2110', 25);
+  bump('zaz', 'sens', 18);
+  bump('mazda', '3', 12);
+  bump('mazda', 'cx-5', 4);
+  bump('volkswagen', 'passat-b5', 9);
+  bump('volkswagen', 'passat-b6', 7);
+  bump('honda', 'civic', 6);
+  bump('bmw', '5-series', 5);
+  bump('audi', 'a6', 5);
+  bump('peugeot', '308', 4);
+  bump('mercedes-benz', 'e-class', 3);
+  bump('subaru', 'forester', 2);
+  return [...counts.entries()]
+    .map(([make, models]) => ({
+      make,
+      count: [...models.values()].reduce((a, b) => a + b, 0),
+      models: [...models.entries()].map(([model, count]) => ({ model, count })).sort((a, b) => b.count - a.count),
+    }))
+    .sort((a, b) => b.count - a.count);
 }

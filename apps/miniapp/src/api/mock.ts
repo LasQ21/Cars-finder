@@ -1,4 +1,5 @@
 import type {
+  CatalogResponse,
   DealDto,
   DealsQuery,
   DealsResponse,
@@ -10,6 +11,7 @@ import type {
 } from '@cars/shared/contracts';
 import {
   MOCK_USER_ID,
+  createMockCatalog,
   createMockDeals,
   createMockFavorites,
   createMockSearches,
@@ -86,6 +88,11 @@ export class MockApiClient implements ApiClient {
         d.listing.year === query.year,
     );
     return mockMarket(deal?.price.marketPriceUsd ?? null, deal?.price.sampleSize ?? 0);
+  }
+
+  async getCatalog(): Promise<CatalogResponse> {
+    await this.tick();
+    return createMockCatalog(this.deals);
   }
 
   async listSearches(): Promise<SearchParams[]> {

@@ -41,6 +41,16 @@ describe('validateSearch (zod)', () => {
     }
   });
 
+  it('opens an old search with a price above the new $12k cap as "no limit"', () => {
+    const d = draftFromSearch(
+      { id: 'x', ownerUserId: 1, enabled: true, name: 'Accent', makes: [{ make: 'hyundai', models: ['accent'] }], priceTo: 15000, minProfitUsd: 800 },
+      800,
+    );
+    expect(d.priceTo).toBe(PRICE_MAX);
+    expect(inputFromDraft(d, 'x').priceTo).toBeUndefined();
+    expect(inputFromDraft(d, 'x').makes).toEqual([{ make: 'hyundai', models: ['accent'] }]);
+  });
+
   it('maps slider extremes back to undefined', () => {
     const d = draftFromSearch(null, 800);
     expect(d.yearFrom).toBe(YEAR_MIN);
@@ -98,6 +108,45 @@ describe('Search form screen', () => {
     });
     expect(input.yearTo).toBeUndefined();
     await waitFor(() => expect(screen.getAllByTestId('search-card')).toHaveLength(4));
+  });
+
+  it('offers every make from the base and finds one by name', async () => {
+    const api = new MockApiClient({ now: NOW });
+    const create = vi.spyOn(api, 'createSearch');
+    renderApp({ api, tab: 'searches', stack: [{ name: 'searchForm', searchId: null }] });
+    await screen.findByRole('heading', { name: 'Новый поиск' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Все марки/ }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Найти марку' }), { target: { value: 'маз' } });
+    expect(screen.queryByRole('button', { name: 'Hyundai' })).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Найти марку' }), { target: { value: 'mazda' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mazda' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'CX-5' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]![0].makes).toEqual([{ make: 'mazda', models: ['cx-5'] }]);
+  });
+
+  it('keeps an existing Accent search unchanged when it is opened and saved', async () => {
+    const api = new MockApiClient({ now: NOW });
+    const update = vi.spyOn(api, 'updateSearch');
+    const before = (await api.listSearches()).find((s) => s.id === 's1')!;
+    renderApp({ api, tab: 'searches', stack: [{ name: 'searchForm', searchId: 's1' }] });
+    await screen.findByRole('heading', { name: 'Изменить поиск' });
+    expect((await screen.findByRole('button', { name: 'Accent' })).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(await screen.findByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    const { id: _id, ownerUserId: _owner, ...input } = before;
+    expect(update.mock.calls[0]![1]).toEqual(input);
+  });
+
+  it('still opens the form when the catalog request fails', async () => {
+    const api = new MockApiClient({ now: NOW });
+    vi.spyOn(api, 'getCatalog').mockRejectedValue(new Error('down'));
+    renderApp({ api, tab: 'searches', stack: [{ name: 'searchForm', searchId: null }] });
+    await screen.findByRole('heading', { name: 'Новый поиск' });
+    expect(screen.getByRole('button', { name: 'Hyundai' })).toBeTruthy();
   });
 
   it('edits and deletes an existing search with a confirm tap', async () => {

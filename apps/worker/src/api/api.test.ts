@@ -114,6 +114,23 @@ describe('Mini App API', () => {
     expect(evil.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 
+  it('returns the make/model catalog from recent listings', async () => {
+    await call('/api/settings', { user: 111111111 });
+    const ls = [
+      makeListing({ make: 'hyundai', model: 'accent' }),
+      makeListing({ make: 'hyundai', model: 'accent' }),
+      makeListing({ make: 'hyundai', model: 'getz' }),
+      makeListing({ make: 'volkswagen', model: 'passat-b5' }),
+    ];
+    await upsertListings(db, ls.map((listing) => ({ listing, verdict: OK_VERDICT })), new Date());
+    const res = await call('/api/catalog', { user: 111111111 });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      { make: 'hyundai', count: 3, models: [{ model: 'accent', count: 2 }, { model: 'getz', count: 1 }] },
+      { make: 'volkswagen', count: 1, models: [{ model: 'passat-b5', count: 1 }] },
+    ]);
+  });
+
   it('returns market stats', async () => {
     await call('/api/settings', { user: 111111111 });
     const ls = [5000, 6000, 7000].map((p) => makeListing({ priceUsd: p }));

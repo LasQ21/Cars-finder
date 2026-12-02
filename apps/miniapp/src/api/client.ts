@@ -1,4 +1,5 @@
 import type {
+  CatalogResponse,
   DealDto,
   DealsQuery,
   DealsResponse,
@@ -31,6 +32,8 @@ export interface ApiClient {
   /** `listingId` is Listing.id, e.g. "autoria:12345". */
   getDeal(listingId: string): Promise<DealDto>;
   getMarket(query: MarketQuery): Promise<MarketResponse>;
+  /** Makes/models the bot has seen recently, most listed first. */
+  getCatalog(): Promise<CatalogResponse>;
 
   listSearches(): Promise<SearchParams[]>;
   createSearch(input: SearchInput): Promise<SearchParams>;

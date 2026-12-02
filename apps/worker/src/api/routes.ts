@@ -67,6 +67,8 @@ export function createApi(now: () => Date = () => new Date()) {
     return c.json(await c.var.repo.market(q.data.make, q.data.model, q.data.year));
   });
 
+  api.get('/catalog', async (c) => c.json(await c.var.repo.catalog()));
+
   api.get('/searches', async (c) => c.json(await c.var.repo.searches()));
 
   api.post('/searches', async (c) => {

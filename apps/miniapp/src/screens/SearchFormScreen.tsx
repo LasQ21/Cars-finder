@@ -1,12 +1,12 @@
-import { useState } from 'react';
-import type { SearchParams } from '@cars/shared/contracts';
+import { useMemo, useState } from 'react';
+import type { CatalogResponse, SearchParams } from '@cars/shared/contracts';
 import type { I18nKey } from '@cars/shared/i18n';
 import { ApiError, useApi } from '../api';
 import { Chip, RangeSlider, Section, Slider, Toggle } from '../components/controls';
 import { Header } from '../components/layout';
 import { AsyncView } from '../components/states';
 import { useI18n } from '../i18n/I18nProvider';
-import { CATALOG, FUELS, GEARBOXES, makeLabel, modelLabel } from '../lib/catalog';
+import { FUELS, GEARBOXES, MODELS_SHOWN, buildFormCatalog, makeLabel, modelLabel } from '../lib/catalog';
 import { fuelLabel, gearboxLabel, usd } from '../lib/format';
 import {
   MILEAGE_MAX,
@@ -34,20 +34,22 @@ export function SearchFormScreen({ searchId }: { searchId: string | null }) {
   const api = useApi();
   const { t } = useI18n();
   const { state, reload } = useAsync(async () => {
-    const [searches, settings] = await Promise.all([
+    const [searches, settings, catalog] = await Promise.all([
       searchId ? api.listSearches() : Promise.resolve([] as SearchParams[]),
       api.getSettings(),
+      // The form still works with the hand-picked makes if the catalog is unavailable.
+      api.getCatalog().catch(() => [] as CatalogResponse),
     ]);
     const search = searchId ? (searches.find((s) => s.id === searchId) ?? null) : null;
     if (searchId && !search) throw new ApiError('not found', 404);
-    return draftFromSearch(search, settings.minProfitUsd);
+    return { draft: draftFromSearch(search, settings.minProfitUsd), catalog };
   }, [searchId]);
 
   return (
     <div className="screen">
       <Header title={searchId ? t('app.searchForm.titleEdit') : t('app.searchForm.titleNew')} nested />
       <AsyncView state={state} onRetry={reload}>
-        {(initial) => <SearchForm searchId={searchId} initial={initial} />}
+        {({ draft, catalog }) => <SearchForm searchId={searchId} initial={draft} catalog={catalog} />}
       </AsyncView>
     </div>
   );
@@ -57,7 +59,15 @@ function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
-export function SearchForm({ searchId, initial }: { searchId: string | null; initial: SearchDraft }) {
+export function SearchForm({
+  searchId,
+  initial,
+  catalog = [],
+}: {
+  searchId: string | null;
+  initial: SearchDraft;
+  catalog?: CatalogResponse;
+}) {
   const api = useApi();
   const tg = useTelegram();
   const { t } = useI18n();
@@ -67,6 +77,11 @@ export function SearchForm({ searchId, initial }: { searchId: string | null; ini
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showAllMakes, setShowAllMakes] = useState(false);
+  const [makeQuery, setMakeQuery] = useState('');
+  const [expandedModels, setExpandedModels] = useState<string[]>([]);
+  // Built once from what the search had when opened, so chips don't jump around while tapping.
+  const formCatalog = useMemo(() => buildFormCatalog(catalog, initial.makes), [catalog, initial.makes]);
 
   const update = (patch: Partial<SearchDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -74,8 +89,11 @@ export function SearchForm({ searchId, initial }: { searchId: string | null; ini
   };
 
   const selectedMakes = draft.makes.map((m) => m.make);
-  // Makes stored on the server but missing from the catalog still get a chip.
-  const makeKeys = [...CATALOG.map((m) => m.key), ...selectedMakes.filter((k) => !CATALOG.some((c) => c.key === k))];
+  const query = makeQuery.trim().toLowerCase();
+  const shownMakes = showAllMakes
+    ? formCatalog.all.filter((m) => !query || m.label.toLowerCase().includes(query) || m.key.includes(query))
+    : formCatalog.popular;
+  const hasMoreMakes = formCatalog.all.length > formCatalog.popular.length;
 
   const toggleMake = (make: string) =>
     update({
@@ -145,17 +163,47 @@ export function SearchForm({ searchId, initial }: { searchId: string | null; ini
       )}
 
       <Section title={t('app.searchForm.makes')}>
+        {showAllMakes && (
+          <input
+            className="text-input"
+            type="search"
+            value={makeQuery}
+            placeholder={t('app.searchForm.findMake')}
+            aria-label={t('app.searchForm.findMake')}
+            onChange={(e) => setMakeQuery(e.target.value)}
+          />
+        )}
         <div className="chips">
-          {makeKeys.map((k) => (
-            <Chip key={k} selected={selectedMakes.includes(k)} onClick={() => toggleMake(k)}>
-              {makeLabel(k)}
+          {shownMakes.map((m) => (
+            <Chip key={m.key} selected={selectedMakes.includes(m.key)} onClick={() => toggleMake(m.key)}>
+              {m.label}
             </Chip>
           ))}
         </div>
+        {showAllMakes && shownMakes.length === 0 && <p className="muted">{t('app.searchForm.noMakesFound')}</p>}
+        {hasMoreMakes && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-block"
+            onClick={() => {
+              setShowAllMakes((v) => !v);
+              setMakeQuery('');
+            }}
+          >
+            {showAllMakes
+              ? t('app.searchForm.popularMakes')
+              : t('app.searchForm.allMakes', { count: formCatalog.all.length })}
+          </button>
+        )}
         {draft.makes.length === 0 && <p className="muted">{t('app.searchForm.makesHint')}</p>}
         {draft.makes.map((m) => {
-          const catalogModels = CATALOG.find((c) => c.key === m.make)?.models.map((x) => x.key) ?? [];
-          const modelKeys = [...catalogModels, ...m.models.filter((x) => !catalogModels.includes(x))];
+          const known = formCatalog.all.find((c) => c.key === m.make)?.models ?? [];
+          const allModels = [...known, ...m.models.filter((x) => !known.includes(x))];
+          const expanded = expandedModels.includes(m.make);
+          const modelKeys = expanded
+            ? allModels
+            : allModels.filter((x, i) => i < MODELS_SHOWN || m.models.includes(x));
+          const hidden = allModels.length - modelKeys.length;
           return (
             <div key={m.make} className="sub-chips">
               <div className="field-label">{t('app.searchForm.models', { make: makeLabel(m.make) })}</div>
@@ -168,6 +216,15 @@ export function SearchForm({ searchId, initial }: { searchId: string | null; ini
                     {modelLabel(m.make, x)}
                   </Chip>
                 ))}
+                {hidden > 0 && (
+                  <button
+                    type="button"
+                    className="chip"
+                    onClick={() => setExpandedModels((list) => [...list, m.make])}
+                  >
+                    {t('app.searchForm.moreModels', { count: hidden })}
+                  </button>
+                )}
               </div>
             </div>
           );
