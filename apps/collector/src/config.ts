@@ -5,7 +5,11 @@ import type { LogLevel } from './log';
 import { KHARKIV_STATE_ID } from './sources/autoria/url';
 import { isOlxSearchUrl } from './sources/olx/url';
 
-/** Every marketplace the collector knows, in polling order. */
+/**
+ * Every marketplace the collector can poll, in polling order. RST.ua (`rst`) is
+ * deliberately not here yet: its parser waits for a page captured from home
+ * (`pnpm rst-probe`), so existing setups keep polling exactly autoria + olx.
+ */
 export const ALL_SOURCES: readonly Source[] = ['autoria', 'olx'];
 
 export interface Config {

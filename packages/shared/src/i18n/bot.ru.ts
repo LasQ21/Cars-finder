@@ -55,6 +55,7 @@ export const botRu = {
   'deal.flag.bargain_hint': '🤝 торг',
   'deal.source.autoria': 'AUTO.RIA',
   'deal.source.olx': 'OLX',
+  'deal.source.rst': 'RST',
   'deal.btn.open': '🔗 Открыть',
   'deal.btn.similar': '📊 Похожие',
   'deal.fuel.petrol': 'Бензин',

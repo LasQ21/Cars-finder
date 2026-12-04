@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const SourceSchema = z.enum(['autoria', 'olx']);
+/** `rst` = RST.ua (third marketplace; its collector parser is opt-in, see apps/collector). */
+export const SourceSchema = z.enum(['autoria', 'olx', 'rst']);
 export type Source = z.infer<typeof SourceSchema>;
 
 /** A marketplace listing normalized to one shape regardless of source. */

@@ -48,6 +48,7 @@ export const appRu = {
   'app.flag.bargain_hint': '🤝 торг',
   'app.source.autoria': 'AUTO.RIA',
   'app.source.olx': 'OLX',
+  'app.source.rst': 'RST',
 
   // Gearbox / fuel values
   'app.gearbox.manual': 'Механика',

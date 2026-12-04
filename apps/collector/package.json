@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "bootstrap": "node --import tsx src/bootstrap.ts",
-    "olx-probe": "node --import tsx src/olx-probe.ts"
+    "olx-probe": "node --import tsx src/olx-probe.ts",
+    "rst-probe": "node --import tsx src/rst-probe.ts"
   },
   "engines": {
     "node": ">=20.12"

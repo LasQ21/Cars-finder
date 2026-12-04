@@ -124,12 +124,22 @@ export function createRunners(cfg: Config): SourceRunner[] {
     });
   const make = (id: Source): SourceRunner => {
     const store = new StateStore(cfg.stateDir, `${id}.json`);
-    const source =
-      id === 'olx'
-        ? createOlxSource({ priceToUsd: cfg.priceToUsd, searchUrl: cfg.olxSearchUrl })
-        : createAutoriaSource({ stateId: cfg.regionId, priceToUsd: cfg.priceToUsd, searchUrl: cfg.searchUrl });
-    return { source, fetcher: fetcher(), state: store.load(), saveState: (s) => store.save(s) };
+    return { source: createSource(id, cfg), fetcher: fetcher(), state: store.load(), saveState: (s) => store.save(s) };
   };
   return cfg.sources.map(make);
+}
+
+/** Source adapter for one marketplace id. Exhaustive: a new Source must be handled here. */
+export function createSource(id: Source, cfg: Config): CollectorSource<any> {
+  switch (id) {
+    case 'autoria':
+      return createAutoriaSource({ stateId: cfg.regionId, priceToUsd: cfg.priceToUsd, searchUrl: cfg.searchUrl });
+    case 'olx':
+      return createOlxSource({ priceToUsd: cfg.priceToUsd, searchUrl: cfg.olxSearchUrl });
+    case 'rst':
+      // The RST.ua parser is not written yet (its markup must first be captured
+      // from home with `pnpm rst-probe`); config never enables it, see ALL_SOURCES.
+      throw new Error('RST.ua source is not available yet: run `pnpm rst-probe` from home first');
+  }
 }
 
